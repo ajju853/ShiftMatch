@@ -1,198 +1,240 @@
-# ShiftMatch 🏢⚡
+<p align="center">
+  <img src="https://img.shields.io/badge/version-1.0.0-blue.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/platform-web%20%7C%20ios%20%7C%20android-brightgreen.svg" alt="Platform" />
+  <img src="https://img.shields.io/badge/typescript-strict-3178C6.svg" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License" />
+</p>
 
-**Tinder-style shift-finding platform** — connect gig workers with nearby shifts in real time. Built for web (react-native-web) with a premium swipe-first experience.
-
----
-
-## ✨ Features
-
-### Worker Portal (4 Tabs)
-- **Discover** — Swipe through available shifts (⬅️ PASS / ➡️ LIKE / ⬆️ SUPER LIKE)
-- **Matches** — View accepted and pending shift matches with match scores
-- **Chat** — Real-time messaging with employers
-- **Profile** — Manage experience, skills, rate, and documents
-
-### Smart Matching
-- **Swipe Cards** — PanResponder-based drag-to-swipe with spring physics
-- **Card Stack** — 3-card depth effect with visual indicators (NOPE / LIKE / SUPER)
-- **Match Modal** — Bumble-style celebration with auto-dismiss
-- **Compatibility Scoring** — Match quality scores based on skills and availability
-
-### Communication
-- **Direct Chat** — Full conversation view with read receipts
-- **Message History** — Timestamped, scrollable chat with auto-scroll
-- **Unread Badges** — Visual indicators for new messages
-- **Employer Contact** — Quick access from match cards
-
-### Premium Design System
-- **Color Palette** — Professional blue (#2563EB) + green (#059669) — trust + earning signals
-- **Typography** — SF Pro inspired scale (display → small)
-- **Card Design** — Material 3-inspired (12px radius, subtle shadows, flat surfaces)
-- **Animation** — Smooth spring physics, gradient swipe indicators, icon-only tab bar
+<h1 align="center">ShiftMatch</h1>
+<p align="center"><strong>Tinder-style shift-finding platform for gig workers</strong><br />
+Swipe shifts. Match instantly. Start earning.</p>
 
 ---
 
-## 🏗️ Architecture
+## Table of Contents
 
-### Tech Stack
+- [Quick Start](#quick-start)
+- [Features](#features)
+- [Tech Stack](#tech-stack)
+- [Project Structure](#project-structure)
+- [Design System](#design-system)
+- [Architecture](#architecture)
+- [Testing](#testing)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [License](#license)
+
+---
+
+## Quick Start
+
+```bash
+# Install dependencies
+npm install
+
+# Start web dev server (port 8080)
+npm run web
+
+# Start on mobile
+npx react-native run-android  # Android
+npx react-native run-ios      # iOS
+
+# Type check
+npx tsc --noEmit
+
+# Production build
+npx webpack --mode production
+```
+
+> **Dev mode**: The app auto-authenticates when `__DEV__` is `true` — no phone or OTP required during development.
+
+---
+
+## Features
+
+### For Workers
+
+| Feature | Description |
+|---------|-------------|
+| **Discover** | Swipe through available shifts — right to like, left to pass, up to super-like |
+| **Swipe Cards** | Drag-to-swipe with spring physics, rotation, and visual LIKE/NOPE/SUPER indicators |
+| **Card Stack** | 3-card depth effect for tactile browsing |
+| **Matches** | View accepted and pending matches with employer score and expiry countdown |
+| **Chat** | Real-time messaging with read receipts, timestamps, and read/unread indicators |
+| **Profile** | Manage skills, experience level, hourly rate, and identity documents |
+
+### Platform
+
+| Feature | Description |
+|---------|-------------|
+| **Match Modal** | Bumble-style celebration overlay with auto-dismiss on tap |
+| **Smart Matching** | Compatibility scoring based on skills and shift requirements |
+| **Design System** | Professional blue + green palette, Material 3-inspired cards, consistent typography |
+| **Responsive Layout** | TabContainer with per-tab sub-route stacks, icon + label tab bar |
+| **Web + Native** | Single codebase targeting web (react-native-web), iOS, and Android |
+
+---
+
+## Tech Stack
+
 | Layer | Technology |
 |-------|-----------|
-| **Framework** | React Native 0.73.4 |
-| **Language** | TypeScript (strict mode) |
-| **State** | Zustand (persisted auth, swipe, chat, match stores) |
-| **Navigation** | Custom `TabContainer` (useState-driven, per-tab sub-route stacks) |
-| **Animations** | React Native Animated API (PanResponder, spring, timing) |
-| **Web Target** | react-native-web 0.21 + Webpack 5 |
-| **Gradients** | expo-linear-gradient |
-| **Haptics** | Custom web-safe haptics stub |
-| **Auth** | Phone OTP (Fastify backend) with `__DEV__` bypass |
+| **Framework** | [React Native](https://reactnative.dev/) 0.73.4 |
+| **Language** | [TypeScript](https://www.typescriptlang.org/) (strict mode) |
+| **State Management** | [Zustand](https://github.com/pmndrs/zustand) with `persist` middleware |
+| **Navigation** | Custom `TabContainer` with per-tab sub-route stacks |
+| **Animations** | React Native `Animated` API — `PanResponder`, spring, timing |
+| **Web Renderer** | [react-native-web](https://necolas.github.io/react-native-web/) 0.21 |
+| **Bundler** | Webpack 5 with Babel, HMR, `DefinePlugin` |
+| **Gradients** | `expo-linear-gradient` (native + web CSS) |
+| **Auth** | Phone OTP via Fastify backend; `__DEV__` bypass for development |
 
-### Project Structure
+---
+
+## Project Structure
+
 ```
 src/
-├── api/              # API client + auth endpoints
+├── api/               # HTTP client + auth endpoints
 ├── components/
-│   ├── common/       # MatchModal, shared UI
-│   ├── layout/       # TabContainer, ScreenShell
-│   ├── navigation/   # PremiumTabBar
-│   ├── profile/      # ExperienceLevelSelector, RateInput, SkillsManager
-│   └── swipe/        # PremiumSwipeCard, PremiumSwipeDeck
-├── constants/        # Colors, theme, premium design tokens
-├── navigation/       # AppNavigator, AuthNavigator, WorkerNavigator
+│   ├── common/        # MatchModal, shared UI primitives
+│   ├── layout/        # TabContainer, ScreenShell
+│   ├── navigation/    # PremiumTabBar
+│   ├── profile/       # SkillsManager, RateInput, ExperienceLevelSelector
+│   └── swipe/         # PremiumSwipeCard, PremiumSwipeDeck
+├── constants/         # Colors, typography, design tokens
+├── navigation/        # AppNavigator, AuthNavigator, WorkerNavigator
 ├── screens/
-│   ├── auth/         # Login, OTP, RoleSelection
-│   ├── common/       # ChatScreen
-│   ├── employer/     # EmployerDashboard, CreateShift
-│   ├── shared/       # ShiftDetailScreen
-│   └── worker/       # Dashboard, Matches, Profile, Onboarding
-├── services/         # Storage, location, websocket
-├── store/            # Zustand stores (auth, swipe, match, chat, worker)
-├── types/            # Shift, User, API type definitions
-├── utils/            # Web-safe haptics
-└── web/mocks/        # Web stubs (AsyncStorage, keychain, geolocation, etc.)
+│   ├── auth/          # Login, OTP verification, role selection
+│   ├── common/        # Cross-role screens (Chat)
+│   ├── employer/      # Employer dashboard, shift creation
+│   ├── shared/        # ShiftDetailScreen
+│   └── worker/        # Dashboard, matches, profile, onboarding
+├── services/          # Secure storage, geolocation, websocket
+├── store/             # Zustand stores (auth, swipe, match, chat, worker)
+├── types/             # Shift, User, API type definitions
+├── utils/             # Web-safe haptics stubs
+└── web/
+    └── mocks/         # AsyncStorage, keychain, geolocation, etc.
 ```
 
 ---
 
-## 🚀 Getting Started
+## Design System
 
-### Prerequisites
-- Node.js 18+
-- npm 9+
+### Color Palette
 
-### Install
-```bash
-npm install
+```
+Primary   #2563EB  ●  Professional blue — trust, reliability
+Secondary #059669  ●  Growth green — earning, opportunity
+Accent    #F59E0B  ●  Amber — sparing highlights
 ```
 
-### Run (Web)
-```bash
-npm run web
-```
-Opens at `http://localhost:8080/` — auto-authenticates in dev mode.
+### Typography Scale
 
-### Run (Mobile)
-```bash
-npx react-native run-android
-# or
-npx react-native run-ios
-```
+| Token    | Size   | Weight | Use Case         |
+|----------|--------|--------|------------------|
+| Display  | 56px   | 800    | Hero text        |
+| Title Lg | 34px   | 700    | Section headers  |
+| Headline | 20px   | 600    | Card titles      |
+| Body     | 16px   | 400    | Primary content  |
+| Caption  | 13px   | 500    | Metadata, badges |
 
-### Build
-```bash
-npm run build:web    # Production web bundle → dist/
-npx tsc --noEmit    # TypeScript type check
-```
+### Card Specification
+
+| Property | Value |
+|----------|-------|
+| Border radius | 16px |
+| Shadow | `0 4px 8px rgba(0,0,0,0.10)` (1dp M3) |
+| Surface | White, no gradient overlay |
+| Content area | 50% bottom, white background |
+| Action buttons | Flat circles (red / blue / green) |
 
 ---
 
-## 🧪 Testing
+## Architecture
 
-```bash
-npm test            # Run Jest tests
-npx tsc --noEmit    # TypeScript validation
-npx webpack --mode production  # Verify web build
-```
-
----
-
-## 🎨 Design System
-
-### Colors
-| Token | Value | Usage |
-|-------|-------|-------|
-| `primary` | `#2563EB` | Brand blue — trusted, professional |
-| `secondary` | `#059669` | Growth green — earning signals |
-| `accent` | `#F59E0B` | Amber — sparingly for highlights |
-| `background` | `#FFFFFF` | Surface |
-| `backgroundTertiary` | `#F1F5F9` | Card backgrounds, badges |
-
-### Typography
-| Level | Size | Weight | Usage |
-|-------|------|--------|-------|
-| `display` | 56px | 800 | Hero text |
-| `titleLarge` | 34px | 700 | Section headers |
-| `headline` | 20px | 600 | Card titles |
-| `body` | 16px | 400 | Body content |
-| `caption` | 13px | 500 | Meta info |
-
-### Cards (Material 3-inspired)
-- Border radius: 16px (cards), 12px (buttons)
-- Shadow: `0 4px 8px rgba(0,0,0,0.1)` (1dp M3 elevation)
-- Content: White surface, no gradient overlays
-- Flat action buttons with subtle shadow
-
----
-
-## 🔐 Security
-
-- **Auth Bypass**: `__DEV__` flag auto-authenticates for development — production path untouched
-- **API Client**: Token-based auth with refresh flow
-- **Keychain**: Secure token storage (native) with web mock
-- **Environment**: Config via react-native-config with web stub
-- **No Secrets**: No API keys or secrets committed; loaded from env
-
----
-
-## 🌐 Web Support
-
-React Native Web with full webpack 5 toolchain:
-- **Mocks**: AsyncStorage (in-memory Map), keychain, geolocation, image-picker, react-native-screens
-- **Icons**: Ionicons TTF font served from `public/fonts/`
-- **Animations**: `useNativeDriver: false` on web (JS fallback) via `USE_NATIVE_DRIVER` constant
-- **Shadows**: `boxShadow` CSS property on web via `createShadow()` helper
-- **Dev Server**: Webpack Dev Server with HMR on port 8080
-
----
-
-## 📊 State Stores (Zustand)
+### State Stores (Zustand)
 
 | Store | Key State | Persistence |
 |-------|-----------|-------------|
-| `authStore` | user, isAuthenticated | AsyncStorage |
-| `swipeStore` | shifts, currentIndex | In-memory |
-| `matchStore` | matches, isLoading | In-memory |
-| `chatStore` | chatRooms, messages | In-memory |
+| `authStore` | User, auth status, role | AsyncStorage |
+| `swipeStore` | Shifts array, current index | In-memory |
+| `matchStore` | Matches, accept/decline | In-memory |
+| `chatStore` | Chat rooms, messages | In-memory |
+
+### Web Support
+
+The app runs fully on web via `react-native-web`. Platform-specific handling:
+
+| Concern | Web Strategy |
+|---------|-------------|
+| Animations | `USE_NATIVE_DRIVER` constant — `false` on web, JS driver fallback |
+| Shadows | `createShadow()` helper — outputs `boxShadow` CSS on web |
+| Storage | In-memory `Map` mock of AsyncStorage |
+| Keychain | No-op mock returning `null` |
+| Geolocation | Wraps browser `navigator.geolocation` |
+| Image picker | Falls back to file input via mock |
+
+### Auth Flow
+
+```
+App launch
+  → Check __DEV__
+    → true:  bypass login, inject DEV_USER (mock worker)
+    → false: show LoginScreen → phone OTP → AuthNavigator
+  → Role check
+    → WORKER: TabContainer with 4 tabs
+    → EMPLOYER: EmployerDashboard
+```
 
 ---
 
-## 🗺️ Roadmap
+## Testing
 
-- [ ] **Backend Integration** — Connect Fastify API for real shift data
-- [ ] **Push Notifications** — Expo Notifications for new matches/messages
-- [ ] **Image Upload** — Profile pictures, shift photos
-- [ ] **Location Services** — GPS-based distance calculation
-- [ ] **Employer Portal** — Post shifts, review applicants
-- [ ] **Payments** — In-app payment processing
-- [ ] **Multi-language** — i18n support (Spanish, Hindi)
-- [ ] **Accessibility** — Screen reader support, WCAG compliance
+```bash
+# TypeScript validation
+npx tsc --noEmit
+
+# Webpack production build (verifies no bundler errors)
+npx webpack --mode production
+
+# Jest test suite
+npm test
+```
 
 ---
 
-## 📄 License
+## Roadmap
+
+- [ ] Fastify backend integration — real shift data, live matching
+- [ ] Push notifications via Expo Notifications
+- [ ] Profile image upload and employer galleries
+- [ ] GPS-based distance sorting and map view
+- [ ] Employer portal — post shifts, review candidates, manage team
+- [ ] In-app payment processing and payout history
+- [ ] Multi-language support (Spanish, Hindi)
+- [ ] WCAG 2.1 AA accessibility compliance
+- [ ] End-to-end encrypted chat
+
+---
+
+## Contributing
+
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feat/your-feature`)
+3. Commit changes (`git commit -m "feat: add your feature"`)
+4. Push to the branch (`git push origin feat/your-feature`)
+5. Open a pull request
+
+---
+
+## License
 
 MIT — see [LICENSE](LICENSE) for details.
 
 ---
 
-<p align="center">Built with React Native • Powered by TypeScript</p>
+<p align="center">
+  Built with React Native &bull; Powered by TypeScript
+</p>
