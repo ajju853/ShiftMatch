@@ -1,0 +1,13 @@
+# =============================================================================
+# Fastlane Appfile — ShiftMatch V3 Android
+# =============================================================================
+
+# Package name of your Android app (from android/app/build.gradle)
+package_name "com.shiftmatch.app"
+
+# Google Play Console service account JSON key
+# Stored in GitHub secret: GOOGLE_PLAY_SERVICE_ACCOUNT_JSON
+json_key_file_data ENV["SUPPLY_JSON_KEY_DATA"]
+
+# For Firebase App Distribution
+firebase_app_id ENV["FIREBASE_APP_ID"]

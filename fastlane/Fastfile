@@ -1,0 +1,224 @@
+# =============================================================================
+# Fastlane Fastfile — ShiftMatch V3 Android
+# =============================================================================
+#
+# Usage:
+#   bundle exec fastlane build_aab          # Build signed AAB for Play Store
+#   bundle exec fastlane build_apk          # Build signed APK for Firebase
+#   bundle exec fastlane upload_play_store_internal  # Upload AAB to Play Console
+#   bundle exec fastlane upload_firebase             # Upload APK to Firebase
+#
+# Environment variables:
+#   ANDROID_KEYSTORE_FILE, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
+#   ANDROID_KEY_PASSWORD — for code signing
+#   SUPPLY_JSON_KEY_DATA — Google Play service account JSON
+#   FIREBASE_TOKEN, FIREBASE_APP_ID — Firebase App Distribution
+#   VERSION_NAME, VERSION_CODE — override version from CI
+# =============================================================================
+
+default_platform(:android)
+
+platform :android do
+  # ──────────────────────────────────────────────────────────────────────────
+  # Shared before_all hook — runs before every lane
+  # ──────────────────────────────────────────────────────────────────────────
+  before_all do
+    # Ensure we're in the android/ directory for gradle commands
+    Dir.chdir("android") unless Dir.pwd.end_with?("android")
+
+    # Set environment from .env file if present
+    if File.exist?("../.env.staging")
+      UI.message("📄 Using .env.staging for environment variables")
+      Dotenv.load("../.env.staging")
+    elsif File.exist?("../.env.production")
+      UI.message("📄 Using .env.production for environment variables")
+      Dotenv.load("../.env.production")
+    end
+  end
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Lane: build_aab
+  # Build a signed Android App Bundle for Play Store submission
+  # ──────────────────────────────────────────────────────────────────────────
+  desc "Build signed release AAB bundle"
+  lane :build_aab do
+    gradle(
+      task: "bundle",
+      build_type: "Release",
+      properties: {
+        "android.injected.signing.store.file" => ENV["ANDROID_KEYSTORE_FILE"],
+        "android.injected.signing.store.password" => ENV["ANDROID_KEYSTORE_PASSWORD"],
+        "android.injected.signing.key.alias" => ENV["ANDROID_KEY_ALIAS"],
+        "android.injected.signing.key.password" => ENV["ANDROID_KEY_PASSWORD"],
+        "versionName" => ENV["VERSION_NAME"] || "",
+        "versionCode" => ENV["VERSION_CODE"] || ""
+      },
+      print_command: true
+    )
+
+    aab_path = File.expand_path("../android/app/build/outputs/bundle/release/app-release.aab")
+
+    UI.success("✅ AAB bundle built: #{aab_path}")
+
+    # Verify file exists
+    unless File.exist?(aab_path)
+      UI.user_error!("❌ AAB not found at #{aab_path}")
+    end
+
+    # Return path for downstream lanes
+    aab_path
+  end
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Lane: build_apk
+  # Build a signed APK for Firebase / manual distribution
+  # ──────────────────────────────────────────────────────────────────────────
+  desc "Build signed release APK"
+  lane :build_apk do
+    gradle(
+      task: "assemble",
+      build_type: "Release",
+      properties: {
+        "android.injected.signing.store.file" => ENV["ANDROID_KEYSTORE_FILE"],
+        "android.injected.signing.store.password" => ENV["ANDROID_KEYSTORE_PASSWORD"],
+        "android.injected.signing.key.alias" => ENV["ANDROID_KEY_ALIAS"],
+        "android.injected.signing.key.password" => ENV["ANDROID_KEY_PASSWORD"],
+        "versionName" => ENV["VERSION_NAME"] || "",
+        "versionCode" => ENV["VERSION_CODE"] || ""
+      },
+      print_command: true
+    )
+
+    apk_path = File.expand_path("../android/app/build/outputs/apk/release/app-release.apk")
+
+    UI.success("✅ APK built: #{apk_path}")
+
+    unless File.exist?(apk_path)
+      UI.user_error!("❌ APK not found at #{apk_path}")
+    end
+
+    apk_path
+  end
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Lane: upload_play_store_internal
+  # Upload AAB to Google Play Console — Internal Testing track
+  # ──────────────────────────────────────────────────────────────────────────
+  desc "Upload AAB to Google Play Console (Internal Testing)"
+  lane :upload_play_store_internal do |options|
+    aab_path = options[:aab_path] || File.expand_path("../android/app/build/outputs/bundle/release/app-release.aab")
+
+    unless File.exist?(aab_path)
+      UI.user_error!("❌ AAB not found at #{aab_path}. Run build_aab first.")
+    end
+
+    # Validate service account key is present
+    unless ENV["SUPPLY_JSON_KEY_DATA"]
+      UI.user_error!("❌ SUPPLY_JSON_KEY_DATA environment variable is not set")
+    end
+
+    upload_to_play_store(
+      track: "internal",
+      aab: aab_path,
+      release_status: "draft",
+      skip_upload_apk: true,
+      skip_upload_metadata: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true,
+      json_key_data: ENV["SUPPLY_JSON_KEY_DATA"],
+      # Metadata — you can set these or manage via Play Console UI
+      track_promote_to: nil,
+      version_name: options[:version_name] || ENV["VERSION_NAME"] || "1.0.0"
+    )
+
+    UI.success("✅ AAB uploaded to Google Play Console (Internal Testing)")
+  end
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Lane: upload_firebase
+  # Upload APK to Firebase App Distribution for beta testing
+  # ──────────────────────────────────────────────────────────────────────────
+  desc "Upload APK to Firebase App Distribution"
+  lane :upload_firebase do |options|
+    apk_path = options[:apk_path] || File.expand_path("../android/app/build/outputs/apk/release/app-release.apk")
+
+    unless File.exist?(apk_path)
+      UI.user_error!("❌ APK not found at #{apk_path}. Run build_apk first.")
+    end
+
+    unless ENV["FIREBASE_TOKEN"]
+      UI.user_error!("❌ FIREBASE_TOKEN environment variable is not set")
+    end
+
+    # Define tester groups for distribution
+    tester_groups = ["qa-team", "beta-testers"]
+    release_notes = options[:release_notes] || "ShiftMatch build #{ENV['VERSION_NAME'] || 'latest'}"
+
+    firebase_app_distribution(
+      app: ENV["FIREBASE_APP_ID"],
+      android_artifact_type: "APK",
+      android_artifact_path: apk_path,
+      groups: tester_groups.join(","),
+      release_notes: release_notes,
+      firebase_cli_token: ENV["FIREBASE_TOKEN"]
+    )
+
+    UI.success("✅ APK uploaded to Firebase App Distribution")
+    UI.message("👥 Testers notified: #{tester_groups.join(', ')}")
+  end
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Lane: deploy_all
+  # Full deployment pipeline: build → Play Store → Firebase
+  # ──────────────────────────────────────────────────────────────────────────
+  desc "Full deployment: build AAB + APK, upload to Play Store + Firebase"
+  lane :deploy_all do |options|
+    # 1. Build both artifacts
+    aab_path = build_aab
+    apk_path = build_apk
+
+    # 2. Upload to Play Store (Internal Testing)
+    upload_play_store_internal(
+      aab_path: aab_path,
+      version_name: options[:version_name] || ENV["VERSION_NAME"]
+    )
+
+    # 3. Upload to Firebase
+    upload_firebase(
+      apk_path: apk_path,
+      release_notes: options[:release_notes]
+    )
+
+    UI.success("🎉 ShiftMatch fully deployed to Play Store + Firebase!")
+  end
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Lane: run_tests
+  # Run Android unit tests (instrumented + local)
+  # ──────────────────────────────────────────────────────────────────────────
+  desc "Run Android unit tests"
+  lane :run_tests do
+    gradle(
+      task: "test",
+      build_type: "Debug",
+      print_command: true
+    )
+    UI.success("✅ Android tests passed")
+  end
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # After all lanes — cleanup
+  # ──────────────────────────────────────────────────────────────────────────
+  after_all do |lane|
+    UI.message("🏁 Fastlane #{lane} completed successfully")
+  end
+
+  error do |lane, exception|
+    UI.error("❌ Fastlane #{lane} failed: #{exception.message}")
+    # Optionally notify Slack or Sentry here
+    # slack(
+    #   message: "ShiftMatch release failed: #{exception.message}",
+    #   success: false
+    # )
+  end
+end

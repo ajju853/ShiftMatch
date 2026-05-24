@@ -1,0 +1,49 @@
+# =============================================================================
+# Production Overlay — ShiftMatch V3
+# =============================================================================
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: shiftmatch
+
+resources:
+  - ../../base
+
+replicas:
+  - name: auth-service
+    count: 3
+  - name: shift-service
+    count: 4
+  - name: message-service
+    count: 3
+
+configMapGenerator:
+  - name: shiftmatch-config
+    behavior: merge
+    literals:
+      - NODE_ENV=production
+      - LOG_LEVEL=info
+      - RATE_LIMIT_API_MAX=100
+      - RATE_LIMIT_SWIPE_MAX=100
+      - RATE_LIMIT_OTP_MAX=3
+
+patches:
+  - target:
+      kind: Deployment
+      name: auth-service
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: "500m"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: "512Mi"
+
+images:
+  - name: ghcr.io/shiftmatch/auth-service
+    newTag: production
+  - name: ghcr.io/shiftmatch/shift-service
+    newTag: production
+  - name: ghcr.io/shiftmatch/message-service
+    newTag: production

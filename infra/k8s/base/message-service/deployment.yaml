@@ -1,0 +1,136 @@
+# =============================================================================
+# Message Service — Kubernetes Deployment (with Socket.IO Redis adapter)
+# =============================================================================
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: message-service
+  namespace: shiftmatch
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: shiftmatch
+      service: message
+  template:
+    metadata:
+      labels:
+        app: shiftmatch
+        service: message
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "4000"
+    spec:
+      containers:
+        - name: message
+          image: ghcr.io/shiftmatch/message-service:latest
+          ports:
+            - containerPort: 4000
+              name: http
+            - containerPort: 4001
+              name: ws
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: PORT
+              value: "4000"
+            - name: API_PREFIX
+              value: "/api/v1"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: shiftmatch-secrets
+                  key: database-url
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: shiftmatch-secrets
+                  key: redis-url
+            - name: SOCKET_IO_REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: shiftmatch-secrets
+                  key: redis-url
+            - name: JWT_ACCESS_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: shiftmatch-secrets
+                  key: jwt-access-secret
+            - name: SENTRY_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: shiftmatch-secrets
+                  key: sentry-dsn
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 4000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 4000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: message-service
+  namespace: shiftmatch
+  labels:
+    app: shiftmatch
+    service: message
+spec:
+  selector:
+    app: shiftmatch
+    service: message
+  ports:
+    - name: http
+      port: 4000
+      targetPort: 4000
+    - name: ws
+      port: 4001
+      targetPort: 4001
+  # For WebSocket sticky sessions
+  sessionAffinity: ClientIP
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: message-service-hpa
+  namespace: shiftmatch
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: message-service
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Pods
+      metric:
+        name: ws_connections_per_pod
+        target:
+          type: AverageValue
+          averageValue: 500

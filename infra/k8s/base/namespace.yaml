@@ -1,0 +1,13 @@
+# =============================================================================
+# ShiftMatch V3 — Kubernetes Namespace
+# =============================================================================
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shiftmatch
+  labels:
+    name: shiftmatch
+    environment: production
+    app: shiftmatch
+    managed-by: terraform

@@ -1,0 +1,36 @@
+# =============================================================================
+# Staging Overlay — ShiftMatch V3
+# =============================================================================
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: shiftmatch
+
+resources:
+  - ../../base
+
+replicas:
+  - name: auth-service
+    count: 1
+  - name: shift-service
+    count: 1
+  - name: message-service
+    count: 1
+
+configMapGenerator:
+  - name: shiftmatch-config
+    behavior: merge
+    literals:
+      - NODE_ENV=staging
+      - LOG_LEVEL=debug
+      - RATE_LIMIT_API_MAX=200
+      - RATE_LIMIT_SWIPE_MAX=200
+
+images:
+  - name: ghcr.io/shiftmatch/auth-service
+    newTag: staging
+  - name: ghcr.io/shiftmatch/shift-service
+    newTag: staging
+  - name: ghcr.io/shiftmatch/message-service
+    newTag: staging

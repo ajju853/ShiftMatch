@@ -1,0 +1,337 @@
+# =============================================================================
+# ShiftMatch V3 — Release / Deploy Pipeline
+# Triggered by pushing a tag v*.*.* or by workflow_dispatch with environment.
+# Builds, signs, and delivers to Google Play Console + Firebase / App Center.
+# =============================================================================
+name: Release — Build & Deploy
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"          # e.g. v1.2.3
+      - "v[0-9]+.[0-9]+.[0-9]+-rc*"      # release candidates
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - production
+      build-type:
+        description: "Build type"
+        required: true
+        default: "apk"
+        type: choice
+        options:
+          - apk
+          - aab
+      upload-to-play-store:
+        description: "Upload to Google Play Console?"
+        required: true
+        default: false
+        type: boolean
+      upload-to-firebase:
+        description: "Upload to Firebase App Distribution?"
+        required: true
+        default: true
+        type: boolean
+
+concurrency:
+  group: release-${{ github.ref_name || github.run_id }}
+  cancel-in-progress: false # Don't cancel releases in progress
+
+env:
+  NODE_VERSION: "22.x"
+  JAVA_VERSION: "17"
+  RUBY_VERSION: "3.3"
+  GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true"
+
+jobs:
+  # ──────────────────────────────────────────────────────────────────────────
+  # 1. Validate — run full CI suite before deploying
+  # ──────────────────────────────────────────────────────────────────────────
+  validate:
+    name: Validate
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # 2. Build signed release APK/AAB via Fastlane
+  # ──────────────────────────────────────────────────────────────────────────
+  build:
+    name: Build Signed Release (${{ inputs.build-type || 'aab' }})
+    runs-on: ubuntu-latest
+    needs: [validate]
+    timeout-minutes: 40
+    outputs:
+      artifact_path: ${{ steps.build.outputs.artifact_path }}
+      artifact_name: ${{ steps.build.outputs.artifact_name }}
+      version_name: ${{ steps.version.outputs.version_name }}
+      version_code: ${{ steps.version.outputs.version_code }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Needed for Gitversion / versioning
+
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+
+      - name: Setup Java JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Setup Ruby ${{ env.RUBY_VERSION }}
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.RUBY_VERSION }}
+          bundler-cache: true
+
+      - name: Install npm dependencies
+        run: npm ci --prefer-offline --no-audit
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          # Parse version from git tag or package.json
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION=$(node -p "require('./package.json').version")
+          fi
+          echo "version_name=$VERSION" >> $GITHUB_OUTPUT
+          echo "version_code=$(echo $VERSION | tr -d '.' | cut -c1-6)" >> $GITHUB_OUTPUT
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-release-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties') }}
+          restore-keys: gradle-release-
+
+      - name: Install Fastlane gems
+        run: |
+          cd android
+          bundle install
+
+      - name: Decode keystore from secrets
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        if: env.KEYSTORE_BASE64 != ''
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android/app/upload-keystore.jks
+          echo "keystore_path=android/app/upload-keystore.jks" >> $GITHUB_OUTPUT
+
+      - name: Create .env files for target environment
+        run: |
+          if [[ "${{ inputs.environment || 'production' }}" == "production" ]]; then
+            echo "${{ secrets.ENV_PRODUCTION }}" > .env.production
+            echo "${{ secrets.ENV_PRODUCTION }}" > .env
+          else
+            echo "${{ secrets.ENV_STAGING }}" > .env.staging
+            echo "${{ secrets.ENV_STAGING }}" > .env
+          fi
+
+      - name: Build with Fastlane
+        id: build
+        env:
+          # Fastlane upload credentials
+          SUPPLY_JSON_KEY_DATA: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          # Keystore credentials
+          ANDROID_KEYSTORE_FILE: ${{ steps.keystore.outputs.keystore_path || 'debug' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # App credentials
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          # Version
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          BUILD_TYPE="${{ inputs.build-type || 'aab' }}"
+          cd android
+          if [[ "$BUILD_TYPE" == "aab" ]]; then
+            bundle exec fastlane build_aab
+          else
+            bundle exec fastlane build_apk
+          fi
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-build-${{ steps.version.outputs.version_name }}
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 30
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # 3. Upload to Google Play Console (Internal Testing Track)
+  # ──────────────────────────────────────────────────────────────────────────
+  upload-play-store:
+    name: Upload to Google Play (Internal)
+    runs-on: ubuntu-latest
+    needs: [build]
+    if: |
+      always() && needs.build.result == 'success' &&
+      (github.ref_type == 'tag' || inputs.upload-to-play-store == true) &&
+      inputs.environment != 'staging'
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Ruby ${{ env.RUBY_VERSION }}
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.RUBY_VERSION }}
+          bundler-cache: true
+
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-build-${{ needs.build.outputs.version_name }}
+          path: builds/
+
+      - name: Upload to Play Console
+        env:
+          SUPPLY_JSON_KEY_DATA: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+        run: |
+          cd android
+          bundle exec fastlane upload_play_store_internal \
+            version_name:$VERSION_NAME \
+            aab_path:../builds/app-release.aab
+
+      - name: Notify Slack — Play Store upload
+        uses: slackapi/slack-github-action@v1
+        if: success()
+        with:
+          payload: |
+            {
+              "text": "✅ ShiftMatch ${{ needs.build.outputs.version_name }} uploaded to Google Play Internal Testing."
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # 4. Upload to Firebase App Distribution for beta testing
+  # ──────────────────────────────────────────────────────────────────────────
+  upload-firebase:
+    name: Upload to Firebase App Distribution
+    runs-on: ubuntu-latest
+    needs: [build]
+    if: |
+      always() && needs.build.result == 'success' &&
+      (github.ref_type == 'tag' || inputs.upload-to-firebase == true)
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Ruby ${{ env.RUBY_VERSION }}
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.RUBY_VERSION }}
+          bundler-cache: true
+
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-build-${{ needs.build.outputs.version_name }}
+          path: builds/
+
+      - name: Upload to Firebase
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+        run: |
+          cd android
+          bundle exec fastlane upload_firebase \
+            version_name:$VERSION_NAME \
+            apk_path:../builds/app-release.apk
+
+      - name: Notify Slack — Firebase upload
+        uses: slackapi/slack-github-action@v1
+        if: success()
+        with:
+          payload: |
+            {
+              "text": "📲 ShiftMatch ${{ needs.build.outputs.version_name }} available on Firebase App Distribution for beta testers."
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # 5. Create GitHub Release
+  # ──────────────────────────────────────────────────────────────────────────
+  github-release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    needs: [build, upload-play-store, upload-firebase]
+    if: github.ref_type == 'tag'
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-build-${{ needs.build.outputs.version_name }}
+          path: builds/
+
+      - name: Generate release notes
+        id: release_notes
+        run: |
+          # Generate changelog from conventional commits
+          PREVIOUS_TAG=$(git tag --sort=-version:refname | head -n 2 | tail -n 1 || echo "")
+          if [[ -z "$PREVIOUS_TAG" ]]; then
+            NOTES="Initial release"
+          else
+            NOTES=$(git log $PREVIOUS_TAG..HEAD --pretty=format:"- %s (%h)" --no-merges)
+          fi
+          echo "notes<<EOF" >> $GITHUB_OUTPUT
+          echo "$NOTES" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ShiftMatch ${{ needs.build.outputs.version_name }}
+          body: |
+            ## ShiftMatch v${{ needs.build.outputs.version_name }}
+
+            ### 📦 Downloads
+            - [APK](builds/app-release.apk)
+            - [AAB](builds/app-release.aab) (Google Play)
+
+            ### ✅ Deployments
+            ${{ needs.upload-play-store.result == 'success' && '- ✅ Google Play Internal Testing' || '- ❌ Google Play upload skipped' }}
+            ${{ needs.upload-firebase.result == 'success' && '- ✅ Firebase App Distribution' || '- ❌ Firebase upload skipped' }}
+
+            ### 📝 Changelog
+            ${{ steps.release_notes.outputs.notes }}
+          files: |
+            builds/app-release.apk
+            builds/app-release.aab
+          draft: false
+          prerelease: ${{ contains(github.ref_name, 'rc') }}

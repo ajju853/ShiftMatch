@@ -1,0 +1,80 @@
+# =============================================================================
+# Prometheus Configuration — ShiftMatch V3
+# =============================================================================
+# Scrapes all three microservices on port 4000 each.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+          - alertmanager:9093
+
+rule_files:
+  - "alert-rules.yml"
+
+scrape_configs:
+  - job_name: "kubernetes-pods"
+    kubernetes_sd_configs:
+      - role: pod
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+        action: keep
+        regex: true
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_port]
+        action: replace
+        target_label: __address__
+        regex: "(.+)"
+        replacement: "${1}"
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+
+  - job_name: "shiftmatch-auth"
+    scrape_interval: 10s
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - "auth-service:4000"
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: service
+        replacement: "auth-service"
+
+  - job_name: "shiftmatch-shift"
+    scrape_interval: 10s
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - "shift-service:4000"
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: service
+        replacement: "shift-service"
+
+  - job_name: "shiftmatch-message"
+    scrape_interval: 10s
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - "message-service:4000"
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: service
+        replacement: "message-service"
+
+  - job_name: "postgres-exporter"
+    scrape_interval: 30s
+    static_configs:
+      - targets:
+          - "postgres-exporter:9187"
+
+  - job_name: "redis-exporter"
+    scrape_interval: 30s
+    static_configs:
+      - targets:
+          - "redis-exporter:9121"

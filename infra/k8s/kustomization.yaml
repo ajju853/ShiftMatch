@@ -1,0 +1,21 @@
+# =============================================================================
+# Kustomization — ShiftMatch V3 Kubernetes
+# =============================================================================
+#
+# Usage:
+#   kubectl apply -k infra/k8s/overlays/production/
+# =============================================================================
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - secrets/
+  - postgres/
+  - redis/
+  - auth-service/
+  - shift-service/
+  - message-service/
+  - ingress/
+  - monitoring/

@@ -1,0 +1,107 @@
+import React from 'react';
+import {
+    View,
+    Text,
+    TouchableOpacity,
+    StyleSheet,
+    Platform,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { COLORS } from '../../constants/colors';
+
+export default function RoleSelectionScreen({ navigation }: any) {
+    const selectRole = (role: 'WORKER' | 'EMPLOYER') => {
+        if (role === 'WORKER') {
+            navigation.navigate('WorkerOnboarding');
+        } else {
+            navigation.navigate('EmployerOnboarding');
+        }
+    };
+
+    return (
+        <SafeAreaView style={styles.container}>
+            <View style={styles.content}>
+                <Text style={styles.title}>I am a...</Text>
+                
+                <TouchableOpacity
+                    style={styles.roleCard}
+                    onPress={() => selectRole('WORKER')}
+                >
+                    <View style={styles.roleIcon}>
+                        <Text style={styles.roleEmoji}>👨‍🎓</Text>
+                    </View>
+                    <Text style={styles.roleTitle}>Student / Worker</Text>
+                    <Text style={styles.roleDescription}>
+                        Find flexible shifts near you
+                    </Text>
+                </TouchableOpacity>
+                
+                <TouchableOpacity
+                    style={styles.roleCard}
+                    onPress={() => selectRole('EMPLOYER')}
+                >
+                    <View style={styles.roleIcon}>
+                        <Text style={styles.roleEmoji}>🏢</Text>
+                    </View>
+                    <Text style={styles.roleTitle}>Business / Employer</Text>
+                    <Text style={styles.roleDescription}>
+                        Post shifts and find workers
+                    </Text>
+                </TouchableOpacity>
+            </View>
+        </SafeAreaView>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+        backgroundColor: COLORS.background,
+    },
+    content: {
+        flex: 1,
+        justifyContent: 'center',
+        paddingHorizontal: 24,
+    },
+    title: {
+        fontSize: 32,
+        fontWeight: 'bold',
+        color: COLORS.text,
+        textAlign: 'center',
+        marginBottom: 32,
+    },
+    roleCard: {
+        backgroundColor: COLORS.surface,
+        borderRadius: 20,
+        padding: 24,
+        alignItems: 'center',
+        marginBottom: 16,
+        ...Platform.select({
+            web: { boxShadow: '0 2px 8px rgba(0,0,0,0.05)' },
+            default: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 },
+        }),
+    },
+    roleIcon: {
+        width: 70,
+        height: 70,
+        backgroundColor: `${COLORS.primary}10`,
+        borderRadius: 35,
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginBottom: 16,
+    },
+    roleEmoji: {
+        fontSize: 36,
+    },
+    roleTitle: {
+        fontSize: 20,
+        fontWeight: 'bold',
+        color: COLORS.text,
+        marginBottom: 8,
+    },
+    roleDescription: {
+        fontSize: 14,
+        color: COLORS.textLight,
+        textAlign: 'center',
+    },
+});

@@ -1,0 +1,17 @@
+# =============================================================================
+# ShiftMatch Fastlane Gemfile
+# =============================================================================
+
+source "https://rubygems.org"
+
+gem "fastlane"
+gem "dotenv"
+
+# Firebase App Distribution plugin
+gem "fastlane-plugin-firebase_app_distribution"
+
+# For Android — supply is included with fastlane core (upload_to_play_store)
+# For iOS in the future:
+# gem "match"
+# gem "gym"
+# gem "pilot"

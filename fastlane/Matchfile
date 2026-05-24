@@ -1,0 +1,15 @@
+# =============================================================================
+# Matchfile — Code signing configuration
+# For now we use direct keystore injection via Gradle properties.
+# In future when iOS is added, fastlane match can be used for provisioning.
+# =============================================================================
+
+storage_mode "git"
+
+type "development" # or "appstore" for distribution
+
+# Git repo URL to store certificates and provisioning profiles
+# git_url "https://github.com/ShiftMatch/certs.git"
+
+# Encrypt match secrets with a passphrase
+# ENV['MATCH_PASSWORD']

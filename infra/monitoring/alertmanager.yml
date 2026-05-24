@@ -1,0 +1,75 @@
+# =============================================================================
+# Alertmanager Configuration — ShiftMatch V3
+# =============================================================================
+
+route:
+  receiver: "slack-backend"
+  group_by: ["alertname", "severity", "team"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+  routes:
+    # Critical alerts → immediate Slack + PagerDuty
+    - receiver: "slack-backend"
+      match:
+        severity: critical
+      repeat_interval: 1h
+
+    - receiver: "pagerduty"
+      match:
+        severity: critical
+      continue: true
+
+    # Warning alerts → Slack only, less noisy
+    - receiver: "slack-backend"
+      match:
+        severity: warning
+      repeat_interval: 12h
+
+    # Mobile team alerts → dedicated mobile channel
+    - receiver: "slack-mobile"
+      match:
+        team: mobile
+
+receivers:
+  - name: "slack-backend"
+    slack_configs:
+      - api_url: "<SLACK_WEBHOOK_URL>"
+        channel: "#alerts-backend"
+        title: '{{ template "slack.title" . }}'
+        text: '{{ template "slack.text" . }}'
+        color: '{{ if eq .Status "firing" }}danger{{ else }}good{{ end }}'
+        fields:
+          - title: "Alert"
+            value: '{{ .CommonAnnotations.summary }}'
+            short: true
+          - title: "Severity"
+            value: '{{ .CommonLabels.severity }}'
+            short: true
+          - title: "Instance"
+            value: '{{ .CommonLabels.instance }}'
+            short: true
+          - title: "Value"
+            value: '{{ .CommonAnnotations.description }}'
+            short: false
+
+  - name: "slack-mobile"
+    slack_configs:
+      - api_url: "<SLACK_WEBHOOK_URL>"
+        channel: "#alerts-mobile"
+        title: '{{ template "slack.title" . }}'
+        text: '{{ template "slack.text" . }}'
+
+  - name: "pagerduty"
+    pagerduty_configs:
+      - routing_key: "<PAGERDUTY_INTEGRATION_KEY>"
+        severity: "{{ .CommonLabels.severity }}"
+        description: '{{ .CommonAnnotations.summary }}'
+        details:
+          firing: '{{ .Alerts.Firing | len }}'
+          resolved: '{{ .Alerts.Resolved | len }}'
+
+# Templates for Slack message formatting
+templates:
+  - "/etc/alertmanager/templates/*.tmpl"

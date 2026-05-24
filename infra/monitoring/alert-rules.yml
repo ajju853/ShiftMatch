@@ -1,0 +1,150 @@
+# =============================================================================
+# Prometheus Alert Rules — ShiftMatch V3
+# =============================================================================
+
+groups:
+  # ── Application Alerts ──────────────────────────────────────────────────
+  - name: shiftmatch-application
+    interval: 30s
+    rules:
+      # High HTTP error rate (5xx > 5% over 5 minutes)
+      - alert: HighErrorRate
+        expr: |
+          rate(http_requests_total{status=~"5.."}[5m])
+          /
+          rate(http_requests_total[5m]) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+          team: backend
+        annotations:
+          summary: "High HTTP error rate on {{ $labels.instance }}"
+          description: |
+            Error rate is {{ $value | humanizePercentage }} on instance {{ $labels.instance }}
+            for the last 5 minutes. Threshold: > 5%.
+
+      # High response time (p95 > 500ms)
+      - alert: HighResponseTime
+        expr: |
+          histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          team: backend
+        annotations:
+          summary: "Slow API responses on {{ $labels.instance }}"
+          description: |
+            p95 response time is {{ $value | humanizeDuration }} on {{ $labels.instance }}.
+            Threshold: > 500ms.
+
+      # Crash rate exceeded
+      - alert: HighCrashRate
+        expr: |
+          rate(crash_count_total[5m]) > 0.01
+        for: 5m
+        labels:
+          severity: critical
+          team: mobile
+        annotations:
+          summary: "High crash rate detected"
+          description: |
+            Crash rate is {{ $value | humanize }} crashes/sec. Immediate investigation required.
+
+  # ── Server / Infrastructure Alerts ──────────────────────────────────────
+  - name: shiftmatch-infrastructure
+    interval: 30s
+    rules:
+      # Instance down
+      - alert: InstanceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: backend
+        annotations:
+          summary: "Instance {{ $labels.instance }} is down"
+          description: "{{ $labels.instance }} has been unreachable for over 1 minute."
+
+      # High CPU usage
+      - alert: HighCPUUsage
+        expr: |
+          avg by (instance) (rate(cpu_usage_seconds_total[5m])) > 0.80
+        for: 10m
+        labels:
+          severity: warning
+          team: backend
+        annotations:
+          summary: "High CPU on {{ $labels.instance }}"
+          description: "CPU usage is at {{ $value | humanizePercentage }} for 10+ minutes."
+
+      # High memory usage
+      - alert: HighMemoryUsage
+        expr: |
+          (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes > 0.85
+        for: 10m
+        labels:
+          severity: warning
+          team: backend
+        annotations:
+          summary: "High memory on {{ $labels.instance }}"
+          description: "Memory usage is at {{ $value | humanizePercentage }} for 10+ minutes."
+
+      # Disk space running out
+      - alert: DiskSpaceLow
+        expr: |
+          (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) < 0.1
+        for: 5m
+        labels:
+          severity: critical
+          team: backend
+        annotations:
+          summary: "Low disk space on {{ $labels.instance }}"
+          description: "Only {{ $value | humanizePercentage }} disk space remaining on {{ $labels.instance }}."
+
+  # ── Database Alerts ────────────────────────────────────────────────────
+  - name: shiftmatch-database
+    interval: 30s
+    rules:
+      # PostgreSQL down
+      - alert: PostgreSQLDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: backend
+        annotations:
+          summary: "PostgreSQL instance {{ $labels.instance }} is down"
+
+      # High number of connections
+      - alert: PostgreSQLHighConnections
+        expr: |
+          pg_stat_database_numbackends / {{ $labels.datname }} > 100
+        for: 5m
+        labels:
+          severity: warning
+          team: backend
+        annotations:
+          summary: "High connections on {{ $labels.datname }}"
+          description: "{{ $value | humanize }} connections on database {{ $labels.datname }}."
+
+      # Redis down
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: backend
+        annotations:
+          summary: "Redis instance {{ $labels.instance }} is down"
+
+      # Redis memory high
+      - alert: RedisMemoryHigh
+        expr: |
+          (redis_memory_used_bytes / redis_memory_max_bytes) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+          team: backend
+        annotations:
+          summary: "Redis memory high on {{ $labels.instance }}"
+          description: "Redis is using {{ $value | humanizePercentage }} of max memory."

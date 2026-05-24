@@ -1,0 +1,165 @@
+# =============================================================================
+# ShiftMatch V3 — Local Development Environment
+# =============================================================================
+#
+# Mirrors the production architecture:
+#   - PostgreSQL 16 + PostGIS (geo-queries for shift matching)
+#   - Redis 7 (cache + BullMQ job queue)
+#   - Auth Service (NestJS, port 4001)
+#   - Shift Service (NestJS, port 4002)
+#   - Message Service (NestJS + Socket.IO, port 4003)
+#   - API Gateway (Kong / nginx, port 4000)
+#
+# Usage:
+#   docker compose -f infra/docker/docker-compose.yml up -d
+#   docker compose -f infra/docker/docker-compose.yml down -v
+# =============================================================================
+
+version: "3.9"
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-restart: &default-restart
+  restart: unless-stopped
+
+services:
+  # ── PostgreSQL 16 + PostGIS ─────────────────────────────────────────────
+  postgres:
+    <<: *default-restart
+    image: postgis/postgis:16-3.4
+    container_name: shiftmatch-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: shiftmatch
+      POSTGRES_USER: shiftmatch
+      POSTGRES_PASSWORD: shiftmatch_dev
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shiftmatch -d shiftmatch"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *default-logging
+
+  # ── Redis 7 ─────────────────────────────────────────────────────────────
+  redis:
+    <<: *default-restart
+    image: redis:7-alpine
+    container_name: shiftmatch-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *default-logging
+
+  # ── Auth Service (NestJS) ───────────────────────────────────────────────
+  auth-service:
+    <<: *default-restart
+    build:
+      context: ../../
+      dockerfile: infra/docker/services.Dockerfile
+      target: development
+      args:
+        SERVICE: auth-service
+    container_name: shiftmatch-auth
+    ports:
+      - "4001:4000"
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      API_PREFIX: /api/v1
+      DATABASE_URL: postgres://shiftmatch:shiftmatch_dev@postgres:5432/shiftmatch
+      REDIS_URL: redis://redis:6379/0
+      JWT_ACCESS_SECRET: dev-access-secret-change-in-production
+      JWT_REFRESH_SECRET: dev-refresh-secret-change-in-production
+      TWILIO_ACCOUNT_SID: ""
+      TWILIO_AUTH_TOKEN: ""
+      TWILIO_PHONE_NUMBER: ""
+    volumes:
+      - ../../apps/auth-service/src:/app/apps/auth-service/src
+      - ../../packages:/app/packages
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    logging: *default-logging
+
+  # ── Shift Service (NestJS) ──────────────────────────────────────────────
+  shift-service:
+    <<: *default-restart
+    build:
+      context: ../../
+      dockerfile: infra/docker/services.Dockerfile
+      target: development
+      args:
+        SERVICE: shift-service
+    container_name: shiftmatch-shift
+    ports:
+      - "4002:4000"
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      API_PREFIX: /api/v1
+      DATABASE_URL: postgres://shiftmatch:shiftmatch_dev@postgres:5432/shiftmatch
+      REDIS_URL: redis://redis:6379/0
+      JWT_ACCESS_SECRET: dev-access-secret-change-in-production
+      JWT_REFRESH_SECRET: dev-refresh-secret-change-in-production
+    volumes:
+      - ../../apps/shift-service/src:/app/apps/shift-service/src
+      - ../../packages:/app/packages
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    logging: *default-logging
+
+  # ── Message Service (NestJS + Socket.IO) ────────────────────────────────
+  message-service:
+    <<: *default-restart
+    build:
+      context: ../../
+      dockerfile: infra/docker/services.Dockerfile
+      target: development
+      args:
+        SERVICE: message-service
+    container_name: shiftmatch-message
+    ports:
+      - "4003:4000"
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      API_PREFIX: /api/v1
+      DATABASE_URL: postgres://shiftmatch:shiftmatch_dev@postgres:5432/shiftmatch
+      REDIS_URL: redis://redis:6379/0
+      JWT_ACCESS_SECRET: dev-access-secret-change-in-production
+      JWT_REFRESH_SECRET: dev-refresh-secret-change-in-production
+      # Socket.IO uses Redis adapter for horizontal scaling
+      SOCKET_IO_REDIS_URL: redis://redis:6379/1
+    volumes:
+      - ../../apps/message-service/src:/app/apps/message-service/src
+      - ../../packages:/app/packages
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    logging: *default-logging
+
+volumes:
+  postgres-data:
+    driver: local
+  redis-data:
+    driver: local
