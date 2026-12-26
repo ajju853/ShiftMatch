@@ -3,37 +3,45 @@ import { chatApi } from '../api/chat';
 import { matchesApi } from '../api/matches';
 import { apiErrorMessage } from '../api/client';
 import {
+  ChatConnectionStatus,
   connectMatchChat,
   MatchChatConnection,
 } from '../services/websocket';
 import { Match, Message } from '../types/api';
+import { CHAT_OPEN_STATUSES } from '../utils/status';
 
 /**
  * Chat rooms = wo matches jahan chat khul sakta hai
- * (matched / confirmed / attended). Alag chat-room API nahi hai backend me.
+ * (matched / confirmed / attended). Counterpart naam/photo/unread ab
+ * MatchOut se seedha aata hai.
  */
 export interface ChatRoom {
   matchId: string;
   otherName: string;
+  otherPhotoUrl: string | null;
   shiftTitle: string;
   status: Match['status'];
+  unreadCount: number;
 }
 
-const CHAT_OPEN_STATUSES: Match['status'][] = [
-  'matched',
-  'confirmed',
-  'attended',
-];
+export interface PendingMessage {
+  clientMsgId: string;
+  body: string;
+  state: 'sending' | 'failed';
+}
 
 interface ChatState {
   rooms: ChatRoom[];
   messages: Record<string, Message[]>;
+  pending: Record<string, PendingMessage[]>;
+  connectionStatus: ChatConnectionStatus;
   isLoading: boolean;
   error: string | null;
-  fetchRooms: (myRole: 'worker' | 'employer') => Promise<void>;
+  fetchRooms: () => Promise<void>;
   openChat: (matchId: string) => Promise<void>;
   closeChat: () => void;
-  sendMessage: (matchId: string, body: string) => Promise<void>;
+  sendMessage: (matchId: string, body: string, myId: string) => Promise<void>;
+  retryMessage: (matchId: string, clientMsgId: string, myId: string) => Promise<void>;
 }
 
 let connection: MatchChatConnection | null = null;
@@ -45,35 +53,47 @@ const appendMessage = (
 ): Record<string, Message[]> => {
   const existing = messages[message.match_id] || [];
   if (existing.some(m => m.id === message.id)) {
-    return messages; // WS echo / REST dono se aaya to duplicate nahi.
+    return messages;
   }
   return { ...messages, [message.match_id]: [...existing, message] };
 };
 
-export const useChatStore = create<ChatState>(set => ({
+const dropPending = (
+  pending: Record<string, PendingMessage[]>,
+  matchId: string,
+  clientMsgId: string | null,
+): Record<string, PendingMessage[]> => {
+  if (!clientMsgId) {
+    return pending;
+  }
+  const list = pending[matchId] || [];
+  return { ...pending, [matchId]: list.filter(p => p.clientMsgId !== clientMsgId) };
+};
+
+export const useChatStore = create<ChatState>((set, get) => ({
   rooms: [],
   messages: {},
+  pending: {},
+  connectionStatus: 'closed',
   isLoading: false,
   error: null,
 
-  fetchRooms: async (myRole: 'worker' | 'employer') => {
+  fetchRooms: async () => {
     set({ isLoading: true, error: null });
     try {
-      const matches = await matchesApi.mine();
-      const rooms: ChatRoom[] = matches
+      const { items } = await matchesApi.mine({ limit: 200 });
+      const rooms: ChatRoom[] = items
         .filter(m => CHAT_OPEN_STATUSES.includes(m.status))
         .map(m => ({
           matchId: m.id,
-          // MatchOut me doosri party ka naam nahi aata; worker ko business
-          // naam shift se milta hai, employer ko worker ka naam candidate
-          // list me milta hai — yahan shift title hi pehchan hai.
           otherName:
-            myRole === 'worker'
-              ? m.shift?.employer_business_name || 'Employer'
-              : 'Worker',
+            m.counterpart_business_name || m.counterpart_name || 'ShiftMatch user',
+          otherPhotoUrl: m.counterpart_photo_url,
           shiftTitle: m.shift?.title || 'Shift',
           status: m.status,
-        }));
+          unreadCount: m.unread_count,
+        }))
+        .sort((a, b) => b.unreadCount - a.unreadCount);
       set({ rooms });
     } catch (error) {
       set({ error: apiErrorMessage(error) });
@@ -86,13 +106,26 @@ export const useChatStore = create<ChatState>(set => ({
     const history = await chatApi.messages(matchId);
     set(state => ({
       messages: { ...state.messages, [matchId]: history },
+      rooms: state.rooms.map(r =>
+        r.matchId === matchId ? { ...r, unreadCount: 0 } : r,
+      ),
     }));
+    // Read receipts: counterpart ke messages read mark karo (best effort).
+    chatApi.markRead(matchId).catch(() => undefined);
     if (connectedMatchId !== matchId) {
       connection?.close();
       connectedMatchId = matchId;
-      connection = await connectMatchChat(matchId, message => {
-        set(state => ({ messages: appendMessage(state.messages, message) }));
-      });
+      connection = await connectMatchChat(
+        matchId,
+        message => {
+          set(state => ({
+            messages: appendMessage(state.messages, message),
+            pending: dropPending(state.pending, matchId, message.client_msg_id),
+          }));
+          chatApi.markRead(matchId).catch(() => undefined);
+        },
+        status => set({ connectionStatus: status }),
+      );
     }
   },
 
@@ -100,15 +133,71 @@ export const useChatStore = create<ChatState>(set => ({
     connection?.close();
     connection = null;
     connectedMatchId = null;
+    set({ connectionStatus: 'closed' });
   },
 
-  sendMessage: async (matchId: string, body: string) => {
-    // WS khula hai to usi se bhejo (echo se message list me aayega),
-    // warna REST — dono hi DB me save karte hain.
-    if (connectedMatchId === matchId && connection?.send(body)) {
+  sendMessage: async (matchId: string, body: string, _myId: string) => {
+    const clientMsgId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    set(state => ({
+      pending: {
+        ...state.pending,
+        [matchId]: [
+          ...(state.pending[matchId] || []),
+          { clientMsgId, body, state: 'sending' as const },
+        ],
+      },
+    }));
+    try {
+      if (connectedMatchId === matchId && connection?.send(body, clientMsgId)) {
+        // WS echo se asal message aayega aur pending hat jayega. Echo na aaye
+        // to kuch der baad REST history se reconcile karte hain.
+        setTimeout(() => {
+          const still = (get().pending[matchId] || []).some(
+            p => p.clientMsgId === clientMsgId,
+          );
+          if (still) {
+            chatApi
+              .messages(matchId)
+              .then(history =>
+                set(state => ({
+                  messages: { ...state.messages, [matchId]: history },
+                  pending: dropPending(state.pending, matchId, clientMsgId),
+                })),
+              )
+              .catch(() => undefined);
+          }
+        }, 4000);
+        return;
+      }
+      const message = await chatApi.send(matchId, body, clientMsgId);
+      set(state => ({
+        messages: appendMessage(state.messages, message),
+        pending: dropPending(state.pending, matchId, clientMsgId),
+      }));
+    } catch (error) {
+      set(state => ({
+        pending: {
+          ...state.pending,
+          [matchId]: (state.pending[matchId] || []).map(p =>
+            p.clientMsgId === clientMsgId ? { ...p, state: 'failed' as const } : p,
+          ),
+        },
+      }));
+      throw error;
+    }
+  },
+
+  retryMessage: async (matchId: string, clientMsgId: string, myId: string) => {
+    const item = (get().pending[matchId] || []).find(p => p.clientMsgId === clientMsgId);
+    if (!item) {
       return;
     }
-    const message = await chatApi.send(matchId, body);
-    set(state => ({ messages: appendMessage(state.messages, message) }));
+    set(state => ({
+      pending: {
+        ...state.pending,
+        [matchId]: (state.pending[matchId] || []).filter(p => p.clientMsgId !== clientMsgId),
+      },
+    }));
+    await get().sendMessage(matchId, item.body, myId);
   },
 }));

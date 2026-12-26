@@ -16,18 +16,26 @@ import { TextStyle } from 'react-native';
 
 export const palette = {
   // --- Primary: Indigo -----------------------------------------------------
+  // Vivid blue (owner design reference, Phase 8): white text on 600 = 5.17:1.
   primary: {
-    50: '#EEF2FF',
-    100: '#E0E7FF',
-    200: '#C7D2FE',
-    300: '#A5B4FC',
-    400: '#818CF8',
-    500: '#6366F1',
-    600: '#4F46E5', // Original primary base
-    700: '#4338CA',
-    800: '#3730A3',
-    900: '#312E81',
-    950: '#1E1B4B',
+    50: '#EFF6FF',
+    100: '#DBEAFE',
+    200: '#BFDBFE',
+    300: '#93C5FD',
+    400: '#60A5FA',
+    500: '#3B82F6',
+    600: '#2563EB',
+    700: '#1D4ED8',
+    800: '#1E40AF',
+    900: '#1E3A8A',
+    950: '#172554',
+  },
+  // Deep navy brand surface (sidebar, auth hero, earnings header).
+  navy: {
+    700: '#16336B',
+    800: '#0F2A5C',
+    900: '#0A1F44',
+    950: '#061633',
   },
 
   // --- Secondary: Cyan -----------------------------------------------------
@@ -131,16 +139,23 @@ export const palette = {
 
 export const colors = {
   // -- Surfaces -----------------------------------------------------------
-  background: palette.neutral[50],
+  background: '#EDF2F9', // light blue-grey app background (reference)
   surface: '#FFFFFF',
-  surfaceAlt: palette.neutral[100],
+  surfaceAlt: '#E4ECF6',
   surfaceElevated: '#FFFFFF',
-  overlay: 'rgba(0, 0, 0, 0.5)',
+  overlay: 'rgba(6, 22, 51, 0.55)',
+  sidebarBackground: palette.navy[900],
+  sidebarSurface: palette.navy[800],
+  sidebarText: '#C7D6F2',
+  sidebarTextActive: '#FFFFFF',
+  sidebarBorder: 'rgba(255,255,255,0.10)',
 
   // -- Text ---------------------------------------------------------------
-  textPrimary: palette.neutral[900],
+  textPrimary: '#10233F',
   textSecondary: palette.neutral[600],
-  textTertiary: palette.neutral[400],
+  // neutral[500] (#64748B, 4.76:1 on white) — neutral[400] failed WCAG AA
+  // for body/meta text (2.56:1) in the Phase 8 audit.
+  textTertiary: palette.neutral[500],
   textInverse: '#FFFFFF',
   textOnPrimary: '#FFFFFF',
   textOnSecondary: '#FFFFFF',
@@ -155,17 +170,19 @@ export const colors = {
   secondaryLight: palette.secondary[300],
   accent: palette.accent[500],
   accentLight: palette.accent[200],
-  gradientStart: palette.primary[600],
-  gradientEnd: palette.primary[900],
 
   // -- Feedback -----------------------------------------------------------
-  success: palette.success[500],
+  // Filled surfaces with white text use the 600/700 shades (500 fails AA).
+  success: palette.success[600],
+  successDark: palette.success[700],
   successLight: palette.success[200],
   successBackground: palette.success[50],
-  warning: palette.warning[500],
+  warning: palette.warning[600],
+  warningDark: palette.warning[700],
   warningLight: palette.warning[200],
   warningBackground: palette.warning[50],
-  error: palette.error[500],
+  error: palette.error[600],
+  errorDark: palette.error[700],
   errorLight: palette.error[200],
   errorBackground: palette.error[50],
 
@@ -173,13 +190,13 @@ export const colors = {
   border: palette.neutral[200],
   borderLight: palette.neutral[100],
   borderFocus: palette.primary[500],
-  borderError: palette.error[500],
-  borderSuccess: palette.success[500],
+  borderError: palette.error[600],
+  borderSuccess: palette.success[600],
 
   // -- Interactive States --------------------------------------------------
   pressed: palette.neutral[200],
   disabledBackground: palette.neutral[200],
-  disabledText: palette.neutral[400],
+  disabledText: palette.neutral[500],
   skeleton: palette.neutral[200],
   skeletonHighlight: palette.neutral[50],
 
@@ -195,7 +212,7 @@ export const colors = {
   sliderTrack: palette.neutral[200],
   sliderActive: palette.primary[600],
   stepActive: palette.primary[600],
-  stepCompleted: palette.success[500],
+  stepCompleted: palette.success[600],
   stepInactive: palette.neutral[200],
   inputBackground: palette.neutral[50],
   inputBorder: palette.neutral[200],
@@ -209,7 +226,7 @@ export const colors = {
   mapPlaceholder: palette.neutral[200],
 
   // -- Misc ---------------------------------------------------------------
-  logout: palette.error[500],
+  logout: palette.error[600],
   editButton: palette.primary[600],
 
   // -- Dark mode overrides (used by useTheme hook) -------------------------
@@ -579,7 +596,7 @@ export const layout = {
   inputBorderRadius: borderRadius.lg,        // 12px
 
   // -- Chips ---------------------------------------------------------------
-  chipHeight: 32,
+  chipHeight: 40, // + hitSlop reaches the 44px touch target
   chipPaddingHorizontal: spacing[3],         // 12px
   chipBorderRadius: borderRadius.full,       // 9999px (pill)
 
@@ -615,6 +632,16 @@ export const breakpoints = {
   phoneWide: 375,
   tablet: 768,
   desktop: 1024,
+  wide: 1280,
+} as const;
+
+/** Content column widths per surface (responsive spec). */
+export const contentWidth = {
+  worker: 640,
+  employer: 1120,
+  admin: 1200,
+  auth: 440,
+  form: 720,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -641,6 +668,23 @@ export const accessibility = {
 } as const;
 
 // ---------------------------------------------------------------------------
+// 12b. STATUS TONES — one mapping for match/shift/fee/invoice/dispute states.
+// Always rendered with a text label (never colour alone). fg/bg pairs meet
+// WCAG AA for the 12px semibold badge text.
+// ---------------------------------------------------------------------------
+
+export type StatusTone = 'primary' | 'success' | 'warning' | 'error' | 'neutral' | 'accent';
+
+export const statusTones: Record<StatusTone, { fg: string; bg: string; dot: string }> = {
+  primary: { fg: palette.primary[700], bg: palette.primary[50], dot: palette.primary[600] },
+  success: { fg: palette.success[800], bg: palette.success[50], dot: palette.success[600] },
+  warning: { fg: palette.warning[800], bg: palette.warning[50], dot: palette.warning[600] },
+  error: { fg: palette.error[700], bg: palette.error[50], dot: palette.error[600] },
+  neutral: { fg: palette.neutral[700], bg: palette.neutral[100], dot: palette.neutral[500] },
+  accent: { fg: palette.accent[800], bg: palette.accent[50], dot: palette.accent[600] },
+};
+
+// ---------------------------------------------------------------------------
 // 13. EXPORT AGGREGATOR
 // ---------------------------------------------------------------------------
 
@@ -660,6 +704,8 @@ const theme = {
   animation,
   layout,
   breakpoints,
+  contentWidth,
+  statusTones,
   accessibility,
 } as const;
 

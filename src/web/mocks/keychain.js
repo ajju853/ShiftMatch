@@ -6,7 +6,7 @@ const storage = new Map();
 const serviceOf = (options) =>
   (options && options.service) || 'default';
 
-export default {
+const Keychain = {
   setGenericPassword: async (username, password, options) => {
     storage.set(serviceOf(options), { username, password });
     return true;
@@ -21,3 +21,8 @@ export default {
     return true;
   },
 };
+
+export const setGenericPassword = Keychain.setGenericPassword;
+export const getGenericPassword = Keychain.getGenericPassword;
+export const resetGenericPassword = Keychain.resetGenericPassword;
+export default Keychain;

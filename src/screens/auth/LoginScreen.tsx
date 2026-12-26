@@ -1,142 +1,128 @@
 import React, { useState } from 'react';
-import {
-    View,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    StyleSheet,
-    KeyboardAvoidingView,
-    Platform,
-    Alert,
-    ActivityIndicator,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { COLORS } from '../../constants/colors';
-import { useAuthStore } from '../../store/authStore';
+import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 import { apiErrorMessage } from '../../api/client';
+import { Button } from '../../components/ui/Button';
+import { Banner } from '../../components/ui/Feedback';
+import { Screen } from '../../components/ui/Screen';
+import { TextField } from '../../components/ui/TextField';
+import { borderRadius, colors, palette, spacing, typography } from '../../constants/theme';
+import { BrandLockup } from '../../components/ui/Brand';
+import { useAuthStore } from '../../store/authStore';
+import { validatePhone10 } from '../../utils/validation';
 
-export default function LoginScreen({ navigation }: any) {
-    const [phone, setPhone] = useState('');
-    const [loading, setLoading] = useState(false);
+interface Props {
+  navigation: { navigate: (screen: string, params?: object) => void };
+}
 
-    const requestOtp = useAuthStore(state => state.requestOtp);
+const VALUE_POINTS = [
+  { icon: 'briefcase-outline', text: 'Pune me event, cafe, retail aur warehouse shifts' },
+  { icon: 'cash-outline', text: 'Pay pehle se saaf — employer seedha tumhe pay karta hai' },
+  { icon: 'shield-checkmark-outline', text: 'Phone number match ke baad hi share hota hai' },
+];
 
-    const handleRequestOTP = async () => {
-        const digits = phone.replace(/\D/g, '');
-        if (digits.length !== 10) {
-            Alert.alert('Error', '10-digit mobile number daalo');
-            return;
-        }
-        setLoading(true);
-        try {
-            const fullPhone = `+91${digits}`;
-            const devOtp = await requestOtp(fullPhone);
-            navigation.navigate('OTP', { phone: fullPhone, devOtp });
-        } catch (error) {
-            Alert.alert('Error', apiErrorMessage(error));
-        } finally {
-            setLoading(false);
-        }
-    };
+/** Welcome + phone entry (SCR-001). Inline validation, no Alert. */
+export default function LoginScreen({ navigation }: Props) {
+  const requestOtp = useAuthStore(s => s.requestOtp);
+  const sessionNotice = useAuthStore(s => s.sessionNotice);
+  const clearSessionNotice = useAuthStore(s => s.clearSessionNotice);
+  const [phone, setPhone] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-    return (
-        <SafeAreaView style={styles.container}>
-            <KeyboardAvoidingView
-                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-                style={styles.keyboardView}
-            >
-                <View style={styles.content}>
-                    <Text style={styles.title}>ShiftMatch</Text>
-                    <Text style={styles.subtitle}>Enter your phone number</Text>
+  const submit = async () => {
+    const digits = phone.replace(/\D/g, '').slice(-10);
+    const validation = validatePhone10(digits);
+    if (validation) {
+      setError(validation);
+      return;
+    }
+    setError(null);
+    setLoading(true);
+    try {
+      const fullPhone = `+91${digits}`;
+      const devOtp = await requestOtp(fullPhone);
+      clearSessionNotice();
+      navigation.navigate('OTP', { phone: fullPhone, devOtp });
+    } catch (e) {
+      setError(apiErrorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  };
 
-                    <View style={styles.inputContainer}>
-                        <Text style={styles.countryCode}>+91</Text>
-                        <TextInput
-                            style={styles.input}
-                            placeholder="98765 43210"
-                            keyboardType="phone-pad"
-                            value={phone}
-                            onChangeText={setPhone}
-                            maxLength={10}
-                        />
-                    </View>
+  return (
+    <Screen width="auth">
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={styles.hero}>
+          <BrandLockup onDark size={40} tagline="Find • Hire • Work" />
+          <Text style={styles.headline} accessibilityRole="header">
+            Find Flexible Shifts Near You
+          </Text>
+          <Text style={styles.tagline}>
+            Work Flexibly. Grow Together. Aaj ki shift, aaj hi pakki — worker aur
+            employer seedha judein, bina agency ke chakkar ke.
+          </Text>
+          <View style={styles.valueList}>
+            {VALUE_POINTS.map(point => (
+              <View key={point.text} style={styles.valueRow}>
+                <Ionicons name={point.icon} size={20} color={palette.primary[300]} />
+                <Text style={styles.valueText}>{point.text}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
 
-                    <TouchableOpacity
-                        style={[styles.button, loading && styles.buttonDisabled]}
-                        onPress={handleRequestOTP}
-                        disabled={loading}
-                    >
-                        {loading ? (
-                            <ActivityIndicator color="#FFFFFF" />
-                        ) : (
-                            <Text style={styles.buttonText}>Continue</Text>
-                        )}
-                    </TouchableOpacity>
-                </View>
-            </KeyboardAvoidingView>
-        </SafeAreaView>
-    );
+        {sessionNotice ? <Banner tone="info" message={sessionNotice} /> : null}
+
+        <Text style={styles.formTitle}>Mobile number se shuru karo</Text>
+        <Text style={styles.formHint}>
+          OTP aayega. Password nahi hai, aur number kisi ko bina match ke nahi dikhta.
+        </Text>
+        <TextField
+          label="Mobile number"
+          value={phone}
+          onChangeText={text => {
+            setPhone(text.replace(/\D/g, '').slice(0, 10));
+            setError(null);
+          }}
+          placeholder="98765 43210"
+          prefix="+91"
+          keyboardType="phone-pad"
+          maxLength={10}
+          error={error}
+          testID="phone-input"
+          onSubmitEditing={submit}
+        />
+        <Button
+          label="OTP bhejo"
+          icon="arrow-forward"
+          loading={loading}
+          onPress={submit}
+          testID="request-otp"
+        />
+        <Text style={styles.terms}>
+          Aage badh kar tum ShiftMatch ki terms aur privacy policy se sehmat hote ho.
+          Worker ke liye app hamesha free hai.
+        </Text>
+      </KeyboardAvoidingView>
+    </Screen>
+  );
 }
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: COLORS.background,
-    },
-    keyboardView: {
-        flex: 1,
-    },
-    content: {
-        flex: 1,
-        justifyContent: 'center',
-        paddingHorizontal: 24,
-    },
-    title: {
-        fontSize: 32,
-        fontWeight: 'bold',
-        color: COLORS.primary,
-        textAlign: 'center',
-        marginBottom: 8,
-    },
-    subtitle: {
-        fontSize: 16,
-        color: COLORS.textLight,
-        textAlign: 'center',
-        marginBottom: 32,
-    },
-    inputContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: COLORS.surface,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: COLORS.border,
-        marginBottom: 24,
-    },
-    countryCode: {
-        fontSize: 18,
-        paddingHorizontal: 16,
-        color: COLORS.text,
-    },
-    input: {
-        flex: 1,
-        fontSize: 18,
-        paddingVertical: 16,
-        paddingRight: 16,
-        color: COLORS.text,
-    },
-    button: {
-        backgroundColor: COLORS.primary,
-        borderRadius: 12,
-        paddingVertical: 16,
-        alignItems: 'center',
-    },
-    buttonDisabled: {
-        opacity: 0.6,
-    },
-    buttonText: {
-        color: '#FFFFFF',
-        fontSize: 16,
-        fontWeight: '600',
-    },
+  hero: { backgroundColor: palette.navy[900], borderRadius: borderRadius.xl, padding: spacing[6], marginTop: spacing[4], marginBottom: spacing[6] },
+  headline: { fontSize: 32, fontWeight: '800', color: colors.textInverse, letterSpacing: -0.5, marginTop: spacing[6], lineHeight: 38 },
+  tagline: { ...typography.subtitle, color: colors.sidebarText, marginTop: spacing[2] },
+  valueList: { gap: spacing[3], marginTop: spacing[6] },
+  valueRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[3] },
+  valueText: { ...typography.body, fontSize: 15, color: colors.textInverse, flexShrink: 1 },
+  formTitle: { ...typography.h5, color: colors.textPrimary },
+  formHint: { ...typography.body, color: colors.textSecondary, marginTop: 4, marginBottom: spacing[4] },
+  terms: {
+    ...typography.bodySmall,
+    color: colors.textTertiary,
+    textAlign: 'center',
+    marginTop: spacing[4],
+  },
 });

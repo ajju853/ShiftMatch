@@ -2,8 +2,10 @@ const path = require('path');
 const webpack = require('webpack');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 
+const isProd = process.env.NODE_ENV === 'production';
+
 module.exports = {
-  mode: 'development',
+  mode: isProd ? 'production' : 'development',
   entry: './index.web.js',
   output: {
     path: path.resolve(__dirname, 'dist'),
@@ -57,8 +59,8 @@ module.exports = {
   },
   plugins: [
     new webpack.DefinePlugin({
-      __DEV__: JSON.stringify(true),
-      'process.env.NODE_ENV': JSON.stringify('development'),
+      __DEV__: JSON.stringify(!isProd),
+      'process.env.NODE_ENV': JSON.stringify(isProd ? 'production' : 'development'),
     }),
     new HtmlWebpackPlugin({
       template: './public/index.html',

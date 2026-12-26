@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { authApi } from '../api/auth';
-import { ApiError, setSessionExpiredHandler } from '../api/client';
+import { ApiError, isOfflineError, setSessionExpiredHandler } from '../api/client';
 import {
   clearAll,
   getToken,
@@ -8,31 +8,34 @@ import {
   saveTokens,
   saveUser,
 } from '../services/storage';
-import { ProfilePatch, Role, User } from '../types/api';
+import { ProfilePatch, PublicRole, User } from '../types/api';
 
 interface AuthState {
   user: User | null;
   isAuthenticated: boolean;
-  /** App khulte hi saved session check ho raha hai ya nahi. */
   isBootstrapping: boolean;
   isLoading: boolean;
+  /** New signup -> onboarding flow (skippable, resumable from Profile). */
+  needsOnboarding: boolean;
+  /** Shown on the login screen after a forced logout. */
+  sessionNotice: string | null;
+  /** Bootstrap could not reach the server; saved session is kept. */
+  bootstrapOffline: boolean;
   bootstrap: () => Promise<void>;
-  /** OTP bhejo; dev mode me devOtp wapas aata hai (UI sirf __DEV__ me dikhata hai). */
   requestOtp: (phone: string) => Promise<string | null>;
-  /**
-   * OTP verify. Naya user + role nahi diya to { needsRole: true } wapas —
-   * role choose karke wahi code dobara bhejo.
-   */
   verifyOtp: (
     phone: string,
     code: string,
-    role?: Role,
+    role?: PublicRole,
   ) => Promise<{ needsRole: boolean; isNewUser: boolean }>;
   refreshProfile: () => Promise<void>;
   updateProfile: (patch: ProfilePatch) => Promise<User>;
+  uploadPhoto: (file: Blob | { uri: string; name: string; type: string }) => Promise<User>;
+  completeOnboarding: () => void;
+  deleteAccount: () => Promise<void>;
   logout: () => Promise<void>;
-  /** Session expire (refresh fail) par client ye bulata hai. */
   sessionExpired: () => void;
+  clearSessionNotice: () => void;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -40,29 +43,33 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isAuthenticated: false,
   isBootstrapping: true,
   isLoading: false,
+  needsOnboarding: false,
+  sessionNotice: null,
+  bootstrapOffline: false,
 
   bootstrap: async () => {
     try {
-      const [accessToken, savedUser] = await Promise.all([
-        getToken('access'),
-        getUser(),
-      ]);
+      const [accessToken, savedUser] = await Promise.all([getToken('access'), getUser()]);
       if (!accessToken || !savedUser) {
         set({ user: null, isAuthenticated: false });
         return;
       }
-      // Saved user se turant andar, phir /me se fresh profile (401 par
-      // client khud refresh try karega, fail ho to sessionExpired chalega).
       set({ user: savedUser, isAuthenticated: true });
       const fresh = await authApi.getMe();
       await saveUser(fresh);
-      set({ user: fresh, isAuthenticated: true });
-    } catch {
-      // /me fail (session khatm ya server band) — agar sessionExpired ne
-      // pehle hi logout nahi kiya to yahan saaf kar do.
-      if (get().isAuthenticated) {
+      set({ user: fresh, isAuthenticated: true, bootstrapOffline: false });
+    } catch (error) {
+      if (isOfflineError(error) && get().isAuthenticated) {
+        // Network blip must not destroy the session (Phase 8 audit fix):
+        // keep the saved user, surface an offline banner, retry on demand.
+        set({ bootstrapOffline: true });
+      } else if (get().isAuthenticated) {
         await clearAll();
-        set({ user: null, isAuthenticated: false });
+        set({
+          user: null,
+          isAuthenticated: false,
+          sessionNotice: 'Session khatm ho gaya. Dobara login karo.',
+        });
       }
     } finally {
       set({ isBootstrapping: false });
@@ -79,13 +86,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  verifyOtp: async (phone: string, code: string, role?: Role) => {
+  verifyOtp: async (phone: string, code: string, role?: PublicRole) => {
     set({ isLoading: true });
     try {
       const result = await authApi.verifyOtp(phone, code, role);
       await saveTokens(result.access_token, result.refresh_token);
       await saveUser(result.user);
-      set({ user: result.user, isAuthenticated: true });
+      set({
+        user: result.user,
+        isAuthenticated: true,
+        needsOnboarding: result.is_new_user,
+        sessionNotice: null,
+        bootstrapOffline: false,
+      });
       return { needsRole: false, isNewUser: result.is_new_user };
     } catch (error) {
       if (
@@ -104,7 +117,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   refreshProfile: async () => {
     const fresh = await authApi.getMe();
     await saveUser(fresh);
-    set({ user: fresh });
+    set({ user: fresh, bootstrapOffline: false });
   },
 
   updateProfile: async (patch: ProfilePatch) => {
@@ -112,6 +125,26 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await saveUser(updated);
     set({ user: updated });
     return updated;
+  },
+
+  uploadPhoto: async file => {
+    const updated = await authApi.uploadPhoto(file);
+    await saveUser(updated);
+    set({ user: updated });
+    return updated;
+  },
+
+  completeOnboarding: () => set({ needsOnboarding: false }),
+
+  deleteAccount: async () => {
+    await authApi.deleteMe();
+    await clearAll();
+    set({
+      user: null,
+      isAuthenticated: false,
+      needsOnboarding: false,
+      sessionNotice: 'Account delete ho gaya hai.',
+    });
   },
 
   logout: async () => {
@@ -124,17 +157,23 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // Server par revoke fail ho tab bhi local session saaf hoga.
     } finally {
       await clearAll();
-      set({ user: null, isAuthenticated: false });
+      set({ user: null, isAuthenticated: false, needsOnboarding: false });
     }
   },
 
   sessionExpired: () => {
     clearAll().catch(() => undefined);
-    set({ user: null, isAuthenticated: false });
+    set({
+      user: null,
+      isAuthenticated: false,
+      needsOnboarding: false,
+      sessionNotice: 'Session khatm ho gaya. Dobara login karo.',
+    });
   },
+
+  clearSessionNotice: () => set({ sessionNotice: null }),
 }));
 
-// API client ka refresh fail ho to seedha login screen.
 setSessionExpiredHandler(() => {
   useAuthStore.getState().sessionExpired();
 });
