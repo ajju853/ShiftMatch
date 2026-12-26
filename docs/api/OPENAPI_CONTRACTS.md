@@ -1,0 +1,4 @@
+# ShiftMatch — OpenAPI Contracts
+> Status key: **Implemented** = in code 2026-12-26 (backend 45 tests pass, coordinator re-ran) · **Partial** = backend done, UI/prod pending · **Planned** = not built. Known gaps G1–G13: see `KNOWN_ISSUES.md` (repo root, coordinator-kept).
+
+FastAPI generates OpenAPI from schemas.py; interactive /docs, machine /openapi.json (local http://localhost:8000). It is generated, not hand-maintained — contract truth = schemas + [API_SPECIFICATION](API_SPECIFICATION.md) + contract tests (Phase 3). Phase 3: snapshot openapi.json in CI, diff on change, assert response DTO field sets (no internal fields, G1), document error codes per operation, decide /api/v1 prefix ADR before publishing externally. WS contract is not in OpenAPI — see CHAT-002 / [API_REQUEST_RESPONSE](API_REQUEST_RESPONSE.md).

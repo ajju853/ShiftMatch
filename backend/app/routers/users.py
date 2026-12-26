@@ -1,13 +1,26 @@
-from fastapi import APIRouter, Depends
+"""Profile, availability, photo upload, account deletion (Play Store requirement)."""
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from ..config import get_settings
 from ..database import get_db
-from ..deps import get_current_user
-from ..models import User
-from ..schemas import ProfilePatch, UserOut
+from ..deps import get_current_user, require_role
+from ..models import (CancellationReason, Match, MatchStatus, RefreshToken, Role,
+                      User, WorkerAvailability)
+from ..notify import create_notification
+from ..services import promote_standby, record_cancellation, renumber_standby
+from ..errors import VALIDATION_ERROR, ApiException
+from ..ratelimit import check_rate_limit
+from ..schemas import (AvailabilityIn, AvailabilityWindow, ProfilePatch,
+                       SimpleMessageOut, UserOut)
 from ..services import to_user_out
+from ..storage import ALLOWED_TYPES, get_storage, strip_image_metadata
 
 router = APIRouter(tags=["users"])
+settings = get_settings()
 
 
 @router.get("/me", response_model=UserOut)
@@ -15,10 +28,137 @@ def get_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)
     return to_user_out(db, user)
 
 
+WORKER_FIELDS = {"skills", "languages", "expected_day_rate_inr"}
+BUSINESS_FIELDS = {"business_name", "business_type", "gstin"}
+
+
 @router.patch("/me", response_model=UserOut)
 def patch_me(body: ProfilePatch, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    for field, value in body.model_dump(exclude_unset=True).items():
+    """Role-scoped patch (G8): cross-role fields are rejected 422, not ignored.
+    photo_url is not patchable at all (unknown field -> 422); use POST /me/photo."""
+    updates = body.model_dump(exclude_unset=True)
+    forbidden = set()
+    if user.role != Role.worker:
+        forbidden |= WORKER_FIELDS & updates.keys()
+    if user.role != Role.employer:
+        forbidden |= BUSINESS_FIELDS & updates.keys()
+    if forbidden:
+        raise ApiException(
+            422, VALIDATION_ERROR,
+            f"Fields not allowed for {user.role.value} profile: "
+            + ", ".join(sorted(forbidden)),
+            details={"fields": sorted(forbidden)})
+    for field, value in updates.items():
         setattr(user, field, value)
     db.commit()
     db.refresh(user)
     return to_user_out(db, user)
+
+
+@router.get("/me/availability", response_model=list[AvailabilityWindow])
+def get_availability(worker: User = Depends(require_role(Role.worker)),
+                     db: Session = Depends(get_db)):
+    rows = db.scalars(select(WorkerAvailability).where(
+        WorkerAvailability.worker_id == worker.id)
+        .order_by(WorkerAvailability.weekday, WorkerAvailability.date)).all()
+    return [AvailabilityWindow(weekday=r.weekday, date=r.date,
+                               start_time=r.start_time, end_time=r.end_time) for r in rows]
+
+
+@router.put("/me/availability", response_model=list[AvailabilityWindow])
+def put_availability(body: AvailabilityIn, worker: User = Depends(require_role(Role.worker)),
+                     db: Session = Depends(get_db)):
+    """Poori availability replace karo (purani windows hat jaati hain)."""
+    for w in body.windows:
+        if w.end_time <= w.start_time:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "end_time must be after start_time")
+        if w.weekday is None and w.date is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "Each window needs a weekday (0-6) or a specific date")
+    db.execute(delete(WorkerAvailability).where(WorkerAvailability.worker_id == worker.id))
+    for w in body.windows:
+        db.add(WorkerAvailability(worker_id=worker.id, weekday=w.weekday, date=w.date,
+                                  start_time=w.start_time, end_time=w.end_time))
+    db.commit()
+    return get_availability(worker=worker, db=db)
+
+
+@router.post("/me/photo", response_model=UserOut)
+async def upload_photo(file: UploadFile = File(...),
+                       user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Profile photo: jpg/png/webp, max 2MB. Dev me local disk + /uploads route."""
+    check_rate_limit("photo_upload", user.id)
+    if file.content_type not in ALLOWED_TYPES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Photo must be jpg, png or webp")
+    data = await file.read()
+    if len(data) > settings.max_photo_bytes:
+        raise HTTPException(413, "Photo must be 2MB or smaller")
+    if not data:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Empty file")
+    try:
+        # EXIF/XMP/text metadata strip + magic-byte validation (Phase 9)
+        data = strip_image_metadata(file.content_type, data)
+    except ValueError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "Photo content does not match its file type")
+    user.photo_url = get_storage().save(user.id, file.content_type, data)
+    db.commit()
+    db.refresh(user)
+    return to_user_out(db, user)
+
+
+@router.delete("/me", response_model=SimpleMessageOut)
+def delete_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Account deletion: PII anonymize, future matches cancel, saare tokens revoke.
+
+    Row rehti hai (fee/rating history ka hisaab na toote) par pehchan mit jaati hai.
+    """
+    user.name = None
+    user.photo_url = None
+    user.city = None
+    user.area = None
+    user.skills = []
+    user.languages = []
+    user.expected_day_rate_inr = None
+    user.business_name = None
+    user.business_type = None
+    user.gstin = None
+    # Phone bhi PII hai: id-based anonymous marker (unique, 15 char ke andar)
+    user.phone = "d" + user.id.replace("-", "")[:14]
+    user.deleted_at = datetime.now(timezone.utc)
+    column = Match.worker_id if user.role == Role.worker else Match.employer_id
+    promote_shifts = []
+    for match in db.scalars(select(Match).where(
+        column == user.id,
+        Match.status.in_([MatchStatus.pending_employer, MatchStatus.matched,
+                           MatchStatus.confirmed, MatchStatus.standby]),
+    )).all():
+        was_active = match.status in (MatchStatus.matched, MatchStatus.confirmed)
+        was_standby = match.status == MatchStatus.standby
+        record_cancellation(db, match, user, CancellationReason.other,
+                            "account_deleted", count_reliability=False)
+        match.status = MatchStatus.cancelled
+        match.standby_position = None
+        db.flush()
+        # Counterpart ko hamesha khabar (GAP-005), chahe account delete ho
+        counterpart_id = (match.employer_id if user.id == match.worker_id
+                          else match.worker_id)
+        create_notification(
+            db, counterpart_id, "match_cancelled", "Booking cancel ho gayi",
+            f"'{match.shift.title}' ({match.shift.date}) ki booking cancel ho "
+            "gayi kyunki doosri party ne account delete kar diya.",
+            {"match_id": match.id, "shift_id": match.shift_id,
+             "reason": "other", "note": "account_deleted",
+             "cancelled_by": user.role.value}, force=True)
+        if was_standby:
+            renumber_standby(db, match.shift_id)
+        if was_active and user.role == Role.worker:
+            promote_shifts.append(match.shift_id)
+    for shift_id in promote_shifts:
+        promote_standby(db, shift_id)
+    db.execute(update(RefreshToken).where(RefreshToken.user_id == user.id).values(revoked=True))
+    db.execute(delete(WorkerAvailability).where(WorkerAvailability.worker_id == user.id))
+    from ..models import DeviceToken
+    db.execute(delete(DeviceToken).where(DeviceToken.user_id == user.id))
+    db.commit()
+    return {"message": "Account deleted"}

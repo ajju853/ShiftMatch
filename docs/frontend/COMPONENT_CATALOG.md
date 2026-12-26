@@ -1,0 +1,4 @@
+# ShiftMatch — Component Catalog
+> Status key: **Implemented** = in code 2026-12-26 (backend 45 tests pass, coordinator re-ran) · **Partial** = backend done, UI/prod pending · **Planned** = not built. Known gaps G1–G13: see `KNOWN_ISSUES.md` (repo root, coordinator-kept).
+
+Known from repo structure/README (not exhaustive — verify in Phase 4 inventory): TabContainer (layout, per-tab stacks), MatchModal (common), SkillsManager (profile), PremiumSwipeCard + PremiumSwipeDeck (swipe, gesture/spring/indicators). Planned Phase 4 components: AdminMetricCard, UserRow+SuspendAction, DisputeCard, AuditLogRow, NotificationRow+UnreadBadge, AvailabilityEditor, PhotoPicker, DateTimePicker (web-safe), EmptyState/ErrorState/LoadingSkeleton shared. Component rule: tokens only (G13 resolution), accessibility labels + 44px targets.

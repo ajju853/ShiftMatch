@@ -1,0 +1,6 @@
+# ShiftMatch — Security & Privacy
+> Status key: **Implemented** = in code 2026-12-26 (backend 45 tests pass, coordinator re-ran) · **Partial** = backend done, UI/prod pending · **Planned** = not built. Known gaps G1–G13: see `KNOWN_ISSUES.md` (repo root, coordinator-kept).
+
+Implemented: OTP hashed 5min/5attempts/3-per-10min, JWT HS256 access30m+refresh30d rotation jti hashed, separate Keychain keys, role/ownership checks, chat gate REST+WS, Pydantic bounds, env secrets, fee range validator, webhook HMAC + dedupe, upload type/size, account deletion anonymisation, admin audit log, suspended blocks login/token.
+Gaps G1–G13 (KNOWN_ISSUES.md): **G1 High phone leak candidates pre-match**, G2 unauth shift detail, G3 dev JWT/CORS defaults, G4 python-jose, G5 rate limits beyond OTP, G6 WS token query + no recheck, G7 standby renumber, G8 role-blind patch/arbitrary photo_url, G9 unknown fields, G10 no error codes, G11 N+1, G12 CI, G13 dual tokens. Fix phases 3/4/6/7; launch blockers unless Ajju accepts.
+Privacy India: no Aadhaar v1, DPDP notice/consent/erasure/breach-72h (duties mostly 13 May 2027), Play privacy+Data Safety+deletion, labour aggregator/GST legal check before charging, women's safety (verified employer, venue, reporting manager, end time, report/block Planned). Not legal advice. Incident runbook Planned Phase 6/7.
