@@ -40,11 +40,6 @@ export const PREMIUM_COLORS = {
   shadowHeavy: 'rgba(0, 0, 0, 0.12)',
 } as const;
 
-const font = Platform.select({
-  ios: { regular: 'SF Pro Text', medium: 'SF Pro Text Medium', semibold: 'SF Pro Text Semibold', bold: 'SF Pro Text Bold' },
-  default: { regular: undefined, medium: undefined, semibold: undefined, bold: undefined },
-});
-
 export const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 export const createShadow = (y: number, opacity: number, blur: number, elevationVal?: number) => {

@@ -17,11 +17,13 @@ interface TabContainerProps {
 export const TabContainer: React.FC<TabContainerProps> = ({ tabs, initialTab }) => {
   const [activeTab, setActiveTab] = React.useState(initialTab || tabs[0]?.key || '');
   const [subRoute, setSubRoute] = React.useState<{ screen: string; params?: any } | null>(null);
+  const [tabParams, setTabParams] = React.useState<any>(undefined);
 
   const navigation = {
     navigate: (screen: string, params?: any) => {
       if (tabs.some(t => t.key === screen)) {
         setSubRoute(null);
+        setTabParams(params);
         setActiveTab(screen);
       } else {
         setSubRoute({ screen, params });
@@ -38,7 +40,7 @@ export const TabContainer: React.FC<TabContainerProps> = ({ tabs, initialTab }) 
 
   const route = subRoute
     ? { name: subRoute.screen, params: subRoute.params, key: subRoute.screen }
-    : { name: activeTab, params: {}, key: activeTab };
+    : { name: activeTab, params: tabParams || {}, key: activeTab };
 
   const ActiveComponent = tabs.find(t => t.key === activeTab)?.component;
 
@@ -56,7 +58,7 @@ export const TabContainer: React.FC<TabContainerProps> = ({ tabs, initialTab }) 
                 key={tab.key}
                 style={styles.tabItem}
                 activeOpacity={0.7}
-                onPress={() => { setSubRoute(null); setActiveTab(tab.key); }}
+                onPress={() => { setSubRoute(null); setTabParams(undefined); setActiveTab(tab.key); }}
               >
                 <Text style={[styles.tabIcon, focused && styles.tabIconFocused]}>{tab.icon}</Text>
                 <Text style={[styles.tabLabel, focused && styles.tabLabelFocused]}>{tab.label}</Text>
