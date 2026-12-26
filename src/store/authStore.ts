@@ -1,88 +1,140 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { authApi } from '../api/auth';
-import { saveToken, getToken, clearToken, saveUser, getUser, clearUser } from '../services/storage';
-import { User, UserRole } from '../types/user';
+import { ApiError, setSessionExpiredHandler } from '../api/client';
+import {
+  clearAll,
+  getToken,
+  getUser,
+  saveTokens,
+  saveUser,
+} from '../services/storage';
+import { ProfilePatch, Role, User } from '../types/api';
 
 interface AuthState {
-    user: User | null;
-    isAuthenticated: boolean;
-    isLoading: boolean;
-    requestOTP: (phone: string) => Promise<void>;
-    verifyOTP: (phone: string, code: string) => Promise<void>;
-    logout: () => Promise<void>;
-    updateUser: (data: Partial<User>) => void;
-    setRole: (role: UserRole) => void;
+  user: User | null;
+  isAuthenticated: boolean;
+  /** App khulte hi saved session check ho raha hai ya nahi. */
+  isBootstrapping: boolean;
+  isLoading: boolean;
+  bootstrap: () => Promise<void>;
+  /** OTP bhejo; dev mode me devOtp wapas aata hai (UI sirf __DEV__ me dikhata hai). */
+  requestOtp: (phone: string) => Promise<string | null>;
+  /**
+   * OTP verify. Naya user + role nahi diya to { needsRole: true } wapas —
+   * role choose karke wahi code dobara bhejo.
+   */
+  verifyOtp: (
+    phone: string,
+    code: string,
+    role?: Role,
+  ) => Promise<{ needsRole: boolean; isNewUser: boolean }>;
+  refreshProfile: () => Promise<void>;
+  updateProfile: (patch: ProfilePatch) => Promise<User>;
+  logout: () => Promise<void>;
+  /** Session expire (refresh fail) par client ye bulata hai. */
+  sessionExpired: () => void;
 }
 
-export const useAuthStore = create<AuthState>()(
-    persist(
-        (set, get) => ({
-            user: null,
-            isAuthenticated: false,
-            isLoading: false,
+export const useAuthStore = create<AuthState>((set, get) => ({
+  user: null,
+  isAuthenticated: false,
+  isBootstrapping: true,
+  isLoading: false,
 
-            requestOTP: async (phone: string) => {
-                set({ isLoading: true });
-                try {
-                    await authApi.requestOTP(phone);
-                } catch (error: any) {
-                    console.error('OTP request failed:', error);
-                    throw error;
-                } finally {
-                    set({ isLoading: false });
-                }
-            },
+  bootstrap: async () => {
+    try {
+      const [accessToken, savedUser] = await Promise.all([
+        getToken('access'),
+        getUser(),
+      ]);
+      if (!accessToken || !savedUser) {
+        set({ user: null, isAuthenticated: false });
+        return;
+      }
+      // Saved user se turant andar, phir /me se fresh profile (401 par
+      // client khud refresh try karega, fail ho to sessionExpired chalega).
+      set({ user: savedUser, isAuthenticated: true });
+      const fresh = await authApi.getMe();
+      await saveUser(fresh);
+      set({ user: fresh, isAuthenticated: true });
+    } catch {
+      // /me fail (session khatm ya server band) — agar sessionExpired ne
+      // pehle hi logout nahi kiya to yahan saaf kar do.
+      if (get().isAuthenticated) {
+        await clearAll();
+        set({ user: null, isAuthenticated: false });
+      }
+    } finally {
+      set({ isBootstrapping: false });
+    }
+  },
 
-            verifyOTP: async (phone: string, code: string) => {
-                set({ isLoading: true });
-                try {
-                    const response = await authApi.verifyOTP(phone, code);
-                    const { user, accessToken, refreshToken } = response.data;
-                    await saveToken(accessToken);
-                    await saveToken(refreshToken, 'refresh');
-                    await saveUser(user);
-                    set({ user, isAuthenticated: true });
-                } catch (error: any) {
-                    console.error('OTP verification failed:', error);
-                    throw error;
-                } finally {
-                    set({ isLoading: false });
-                }
-            },
+  requestOtp: async (phone: string) => {
+    set({ isLoading: true });
+    try {
+      const result = await authApi.requestOtp(phone);
+      return result.dev_otp;
+    } finally {
+      set({ isLoading: false });
+    }
+  },
 
-            logout: async () => {
-                try {
-                    await authApi.logout();
-                } catch (error) {
-                    console.error('Logout API error:', error);
-                } finally {
-                    await clearToken();
-                    await clearUser();
-                    set({ user: null, isAuthenticated: false });
-                }
-            },
+  verifyOtp: async (phone: string, code: string, role?: Role) => {
+    set({ isLoading: true });
+    try {
+      const result = await authApi.verifyOtp(phone, code, role);
+      await saveTokens(result.access_token, result.refresh_token);
+      await saveUser(result.user);
+      set({ user: result.user, isAuthenticated: true });
+      return { needsRole: false, isNewUser: result.is_new_user };
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        error.status === 400 &&
+        /role/i.test(error.message)
+      ) {
+        return { needsRole: true, isNewUser: true };
+      }
+      throw error;
+    } finally {
+      set({ isLoading: false });
+    }
+  },
 
-            updateUser: (data: Partial<User>) => {
-                set((state) => ({
-                    user: state.user ? { ...state.user, ...data } : null,
-                }));
-                if (get().user) {
-                    saveUser({ ...get().user, ...data });
-                }
-            },
+  refreshProfile: async () => {
+    const fresh = await authApi.getMe();
+    await saveUser(fresh);
+    set({ user: fresh });
+  },
 
-            setRole: (role: UserRole) => {
-                set((state) => ({
-                    user: state.user ? { ...state.user, role } : null,
-                }));
-            },
-        }),
-        {
-            name: 'auth-storage',
-            storage: createJSONStorage(() => AsyncStorage),
-            partialize: (state) => ({ user: state.user, isAuthenticated: state.isAuthenticated }),
-        }
-    )
-);
+  updateProfile: async (patch: ProfilePatch) => {
+    const updated = await authApi.patchMe(patch);
+    await saveUser(updated);
+    set({ user: updated });
+    return updated;
+  },
+
+  logout: async () => {
+    try {
+      const refreshToken = await getToken('refresh');
+      if (refreshToken) {
+        await authApi.logout(refreshToken);
+      }
+    } catch {
+      // Server par revoke fail ho tab bhi local session saaf hoga.
+    } finally {
+      await clearAll();
+      set({ user: null, isAuthenticated: false });
+    }
+  },
+
+  sessionExpired: () => {
+    clearAll().catch(() => undefined);
+    set({ user: null, isAuthenticated: false });
+  },
+}));
+
+// API client ka refresh fail ho to seedha login screen.
+setSessionExpiredHandler(() => {
+  useAuthStore.getState().sessionExpired();
+});

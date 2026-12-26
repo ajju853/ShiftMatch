@@ -1,16 +1,17 @@
 import React, { useRef, useEffect } from 'react';
 import {
-  View, Text, StyleSheet, Dimensions, Animated, PanResponder, Platform,
+  View, Text, StyleSheet, Dimensions, Animated, PanResponder,
 } from 'react-native';
 import { PREMIUM_COLORS, USE_NATIVE_DRIVER, createShadow } from '../../constants/premium';
 import { Haptics } from '../../utils/haptics';
+import { Shift } from '../../types/api';
 
 const { width, height } = Dimensions.get('window');
 const SWIPE_THRESHOLD = 120;
 const ROTATION_FACTOR = 8;
 
 interface PremiumSwipeCardProps {
-  shift: any;
+  shift: Shift;
   onSwipeLeft: () => void;
   onSwipeRight: () => void;
   onSwipeUp: () => void;
@@ -25,7 +26,7 @@ export const PremiumSwipeCard: React.FC<PremiumSwipeCardProps> = ({
 
   useEffect(() => {
     Animated.spring(scale, { toValue: 1, friction: 8, tension: 40, useNativeDriver: USE_NATIVE_DRIVER }).start();
-  }, []);
+  }, [scale]);
 
   const panResponder = useRef(
     PanResponder.create({
@@ -77,32 +78,42 @@ export const PremiumSwipeCard: React.FC<PremiumSwipeCardProps> = ({
 
       <View style={styles.content}>
         <View style={styles.badgesRow}>
+          {shift.score !== null && (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>{Math.round(shift.score)}% match</Text>
+            </View>
+          )}
           <View style={styles.badge}>
-            <Text style={styles.badgeText}>★ {shift.employerRating}</Text>
+            <Text style={styles.badgeText}>📍 {shift.area}, {shift.city}</Text>
           </View>
           <View style={styles.badge}>
-            <Text style={styles.badgeText}>{shift.distance} km</Text>
+            <Text style={styles.badgeText}>
+              {Math.max(shift.slots - shift.slots_filled, 0)} spots left
+            </Text>
           </View>
         </View>
 
         <Text style={styles.title}>{shift.title}</Text>
-        <Text style={styles.employer}>{shift.employerName}</Text>
+        <Text style={styles.employer}>
+          {shift.employer_business_name || 'Employer'}
+        </Text>
 
         <View style={styles.priceRow}>
-          <Text style={styles.priceValue}>${shift.hourlyRate}</Text>
-          <Text style={styles.priceUnit}>/ hour</Text>
+          <Text style={styles.priceValue}>₹{shift.pay_inr.toLocaleString('en-IN')}</Text>
+          <Text style={styles.priceUnit}>/ shift</Text>
         </View>
 
         <Text style={styles.timeText}>
-          🕐 {new Date(shift.startTime).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+          🕐 {new Date(`${shift.date}T${shift.start_time}`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}
+          {' · '}{shift.start_time.slice(0, 5)}–{shift.end_time.slice(0, 5)}
         </Text>
 
         <View style={styles.skillsRow}>
-          {shift.skillsRequired.slice(0, 3).map((skill: string, i: number) => (
+          {shift.required_skills.slice(0, 3).map((skill: string, i: number) => (
             <View key={i} style={styles.skill}><Text style={styles.skillText}>{skill}</Text></View>
           ))}
-          {shift.skillsRequired.length > 3 && (
-            <View style={styles.skill}><Text style={styles.skillText}>+{shift.skillsRequired.length - 3}</Text></View>
+          {shift.required_skills.length > 3 && (
+            <View style={styles.skill}><Text style={styles.skillText}>+{shift.required_skills.length - 3}</Text></View>
           )}
         </View>
       </View>

@@ -1,0 +1,27 @@
+# Local run: docker compose up --build  (api http://localhost:8000, docs /docs)
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: shiftmatch
+      POSTGRES_PASSWORD: shiftmatch-dev-only
+      POSTGRES_DB: shiftmatch
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+  api:
+    build: .
+    environment:
+      ENV: prod
+      DATABASE_URL: postgresql+psycopg://shiftmatch:shiftmatch-dev-only@db:5432/shiftmatch
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
+      MSG91_API_KEY: ${MSG91_API_KEY:-}
+      MSG91_TEMPLATE_ID: ${MSG91_TEMPLATE_ID:-}
+      FEE_PER_FILLED_SHIFT_INR: ${FEE_PER_FILLED_SHIFT_INR:-199}
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+volumes:
+  pgdata:

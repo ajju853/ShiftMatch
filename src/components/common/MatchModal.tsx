@@ -9,7 +9,7 @@ const { width } = Dimensions.get('window');
 
 interface MatchModalProps {
   visible: boolean;
-  match: any;
+  match: { employerName?: string; shiftTitle?: string } | null;
   onClose: () => void;
   onMessage: () => void;
 }
@@ -29,7 +29,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({ visible, match, onClose,
       scaleAnim.setValue(0);
       opacityAnim.setValue(0);
     }
-  }, [visible]);
+  }, [visible, opacityAnim, scaleAnim]);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -40,15 +40,18 @@ export const MatchModal: React.FC<MatchModalProps> = ({ visible, match, onClose,
               <View style={styles.headerBar} />
               <View style={styles.cardBody}>
                 <Text style={styles.emoji}>💼</Text>
-                <Text style={styles.title}>It's a Match!</Text>
+                <Text style={styles.title}>Request bhej di!</Text>
                 <Text style={styles.matchName}>{match?.employerName}</Text>
                 <Text style={styles.matchShift}>{match?.shiftTitle}</Text>
+                <Text style={styles.matchShift}>
+                  Employer accept karega to match pakka hoga aur chat khulega.
+                </Text>
                 <View style={styles.buttonRow}>
                   <TouchableOpacity style={styles.msgBtn} onPress={onMessage}>
-                    <Text style={styles.msgBtnText}>Send Message</Text>
+                    <Text style={styles.msgBtnText}>Matches dekho</Text>
                   </TouchableOpacity>
                   <TouchableOpacity style={styles.laterBtn} onPress={onClose}>
-                    <Text style={styles.laterBtnText}>Keep Browsing</Text>
+                    <Text style={styles.laterBtnText}>Swipe jaari rakho</Text>
                   </TouchableOpacity>
                 </View>
               </View>

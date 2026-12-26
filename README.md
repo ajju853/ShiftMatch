@@ -28,25 +28,48 @@ Swipe shifts. Match instantly. Start earning.</p>
 
 ## Quick Start
 
+Frontend ab asli backend se juda hai (mock data nahi hai), isliye pehle
+backend chalao, phir frontend.
+
 ```bash
-# Install dependencies
+# 1) Backend (FastAPI, port 8000) — pehle terminal me
+cd backend
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+cp .env.example .env
+.venv/bin/uvicorn app.main:app --reload --port 8000
+# API docs: http://localhost:8000/docs
+
+# 2) Frontend (web, port 8080) — doosre terminal me
 npm install
-
-# Start web dev server (port 8080)
 npm run web
+```
 
-# Start on mobile
-npx react-native run-android  # Android
-npx react-native run-ios      # iOS
+> **Dev OTP**: Backend dev mode me asli SMS nahi jaata. OTP request ke
+> response me `dev_otp` aata hai aur app ki OTP screen par `__DEV__` me
+> "DEV MODE OTP" label ke saath dikhta hai. Production me MSG91 key lagegi,
+> tab OTP sirf SMS se jayega.
+>
+> **API URL**: `src/constants/config.ts` me hai — web/iOS simulator ke liye
+> `http://localhost:8000`, Android emulator ke liye `http://10.0.2.2:8000`,
+> asli phone ke liye computer ka LAN IP lagao.
+>
+> **Poora flow test**: backend chalte hue `node scripts/smoke-test.mjs`
+> chalao — employer signup se fees tak sab verify ho jayega.
 
-# Type check
+```bash
+# Type check + lint + tests
 npx tsc --noEmit
+npm run lint
+npm test
 
-# Production build
+# Web production build
 npx webpack --mode production
 ```
 
-> **Dev mode**: The app auto-authenticates when `__DEV__` is `true` — no phone or OTP required during development.
+> **Note**: `android/` aur `ios/` native folders abhi generate nahi hue
+> hain, isliye `run-android` / `run-ios` abhi nahi chalega — abhi web hi
+> chalta hai. Ye agla phase hai.
 
 ---
 
@@ -59,15 +82,15 @@ npx webpack --mode production
 | **Discover** | Swipe through available shifts — right to like, left to pass, up to super-like |
 | **Swipe Cards** | Drag-to-swipe with spring physics, rotation, and visual LIKE/NOPE/SUPER indicators |
 | **Card Stack** | 3-card depth effect for tactile browsing |
-| **Matches** | View accepted and pending matches with employer score and expiry countdown |
-| **Chat** | Real-time messaging with read receipts, timestamps, and read/unread indicators |
-| **Profile** | Manage skills, experience level, hourly rate, and identity documents |
+| **Matches** | Pending/active matches with compatibility score, reconfirm, cancel, rating |
+| **Chat** | Real-time messaging (REST + WebSocket), sirf matched pair ke beech |
+| **Profile** | Skills, languages, area, expected day rate — sab backend par save |
 
 ### Platform
 
 | Feature | Description |
 |---------|-------------|
-| **Match Modal** | Bumble-style celebration overlay with auto-dismiss on tap |
+| **Employer** | Shift post karo, candidates score se dekho, accept/reject, attendance, fees ledger |
 | **Smart Matching** | Compatibility scoring based on skills and shift requirements |
 | **Design System** | Professional blue + green palette, Material 3-inspired cards, consistent typography |
 | **Responsive Layout** | TabContainer with per-tab sub-route stacks, icon + label tab bar |
@@ -81,41 +104,42 @@ npx webpack --mode production
 |-------|-----------|
 | **Framework** | [React Native](https://reactnative.dev/) 0.73.4 |
 | **Language** | [TypeScript](https://www.typescriptlang.org/) (strict mode) |
-| **State Management** | [Zustand](https://github.com/pmndrs/zustand) with `persist` middleware |
+| **State Management** | [Zustand](https://github.com/pmndrs/zustand) stores (auth, swipe, match, chat, employer) |
 | **Navigation** | Custom `TabContainer` with per-tab sub-route stacks |
 | **Animations** | React Native `Animated` API — `PanResponder`, spring, timing |
 | **Web Renderer** | [react-native-web](https://necolas.github.io/react-native-web/) 0.21 |
 | **Bundler** | Webpack 5 with Babel, HMR, `DefinePlugin` |
-| **Gradients** | `expo-linear-gradient` (native + web CSS) |
-| **Auth** | Phone OTP via Fastify backend; `__DEV__` bypass for development |
+| **Backend** | Python FastAPI + SQLAlchemy (`backend/`), PostgreSQL prod / SQLite dev |
+| **Auth** | Phone OTP (+91), JWT access+refresh rotation, alag Keychain keys |
 
 ---
 
 ## Project Structure
 
 ```
+backend/               # FastAPI backend (auth, shifts, matches, chat, fees)
+docs/API_CONTRACT.md   # API ka source of truth
+scripts/smoke-test.mjs # Poora flow asli backend par test karta hai
 src/
-├── api/               # HTTP client + auth endpoints
+├── api/               # Typed API client (auth, shifts, matches, chat)
 ├── components/
-│   ├── common/        # MatchModal, shared UI primitives
-│   ├── layout/        # TabContainer, ScreenShell
-│   ├── navigation/    # PremiumTabBar
-│   ├── profile/       # SkillsManager, RateInput, ExperienceLevelSelector
+│   ├── common/        # MatchModal
+│   ├── layout/        # TabContainer
+│   ├── profile/       # SkillsManager
 │   └── swipe/         # PremiumSwipeCard, PremiumSwipeDeck
-├── constants/         # Colors, typography, design tokens
-├── navigation/        # AppNavigator, AuthNavigator, WorkerNavigator
+├── constants/         # Colors, theme, config (API URL)
+├── navigation/        # AppNavigator, AuthNavigator, Worker/EmployerNavigator
 ├── screens/
 │   ├── auth/          # Login, OTP verification, role selection
-│   ├── common/        # Cross-role screens (Chat)
-│   ├── employer/      # Employer dashboard, shift creation
-│   ├── shared/        # ShiftDetailScreen
-│   └── worker/        # Dashboard, matches, profile, onboarding
-├── services/          # Secure storage, geolocation, websocket
-├── store/             # Zustand stores (auth, swipe, match, chat, worker)
-├── types/             # Shift, User, API type definitions
+│   ├── common/        # Chat (dono role)
+│   ├── employer/      # Dashboard, create shift, fees
+│   └── worker/        # Discover, matches, profile
+├── services/          # Token storage (Keychain), chat WebSocket
+├── store/             # Zustand stores (auth, swipe, match, chat, employer)
+├── types/             # Backend API shapes (types/api.ts)
 ├── utils/             # Web-safe haptics stubs
 └── web/
-    └── mocks/         # AsyncStorage, keychain, geolocation, etc.
+    └── mocks/         # AsyncStorage, keychain, screens (web ke liye)
 ```
 
 ---
@@ -158,10 +182,11 @@ Accent    #F59E0B  ●  Amber — sparing highlights
 
 | Store | Key State | Persistence |
 |-------|-----------|-------------|
-| `authStore` | User, auth status, role | AsyncStorage |
-| `swipeStore` | Shifts array, current index | In-memory |
-| `matchStore` | Matches, accept/decline | In-memory |
-| `chatStore` | Chat rooms, messages | In-memory |
+| `authStore` | User, auth status, role | Tokens Keychain me, user AsyncStorage me |
+| `swipeStore` | Score-ranked shift feed, current index | In-memory |
+| `matchStore` | Matches, reconfirm, cancel, rating | In-memory |
+| `chatStore` | Chat rooms (matched matches), messages, WS | In-memory |
+| `employerStore` | Apni shifts, candidates, attendance, fees | In-memory |
 
 ### Web Support
 
@@ -172,21 +197,23 @@ The app runs fully on web via `react-native-web`. Platform-specific handling:
 | Animations | `USE_NATIVE_DRIVER` constant — `false` on web, JS driver fallback |
 | Shadows | `createShadow()` helper — outputs `boxShadow` CSS on web |
 | Storage | In-memory `Map` mock of AsyncStorage |
-| Keychain | No-op mock returning `null` |
-| Geolocation | Wraps browser `navigator.geolocation` |
-| Image picker | Falls back to file input via mock |
+| Keychain | Service-wise `Map` mock (access/refresh alag keys) |
 
 ### Auth Flow
 
 ```
 App launch
-  → Check __DEV__
-    → true:  bypass login, inject DEV_USER (mock worker)
-    → false: show LoginScreen → phone OTP → AuthNavigator
-  → Role check
-    → WORKER: TabContainer with 4 tabs
-    → EMPLOYER: EmployerDashboard
+  → Saved session check (Keychain tokens + GET /me, 401 par refresh)
+    → Session hai: role ke hisaab se Worker ya Employer tabs
+    → Session nahi: Login (+91 phone) → OTP verify
+        → Purana user: seedha tabs
+        → Naya user: RoleSelection (worker/employer) → wahi OTP dobara
+          verify → account banta hai → role wale tabs
+  → Logout: refresh token server par revoke + local tokens saaf
 ```
+
+> Purana `__DEV__` auto-login bypass ab `DEV_AUTO_LOGIN` flag ke peeche hai
+> (`src/constants/config.ts`), default **OFF**.
 
 ---
 
@@ -199,23 +226,29 @@ npx tsc --noEmit
 # Webpack production build (verifies no bundler errors)
 npx webpack --mode production
 
-# Jest test suite
+# Jest test suite (token storage regression test)
 npm test
+
+# Backend tests
+cd backend && .venv/bin/python -m pytest tests/ -q
+
+# End-to-end smoke (backend chalte hue)
+node scripts/smoke-test.mjs
 ```
 
 ---
 
 ## Roadmap
 
-- [ ] Fastify backend integration — real shift data, live matching
-- [ ] Push notifications via Expo Notifications
-- [ ] Profile image upload and employer galleries
-- [ ] GPS-based distance sorting and map view
-- [ ] Employer portal — post shifts, review candidates, manage team
-- [ ] In-app payment processing and payout history
-- [ ] Multi-language support (Spanish, Hindi)
-- [ ] WCAG 2.1 AA accessibility compliance
-- [ ] End-to-end encrypted chat
+- [x] Backend integration — FastAPI backend, asli shift data, live matching, chat
+- [x] Employer flow — shift post, candidates, accept/reject, attendance, fees
+- [ ] Android folder generate + asli phone par test, phir Play Store
+- [ ] Asli SMS OTP (MSG91 + DLT template)
+- [ ] Payment gateway — fee collect karna (abhi sirf ledger hai)
+- [ ] Push notifications
+- [ ] Profile photo upload
+- [ ] Hindi/Marathi UI
+- [ ] Privacy policy + account deletion (Play Store ke liye zaroori)
 
 ---
 

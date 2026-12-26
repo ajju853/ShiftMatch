@@ -1,92 +1,57 @@
 import { create } from 'zustand';
-
-export interface Match {
-    id: string;
-    shiftId: string;
-    shiftTitle: string;
-    employerId: string;
-    employerName: string;
-    employerAvatar?: string;
-    workerId: string;
-    workerName: string;
-    workerAvatar?: string;
-    score: number;
-    status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED';
-    expiresAt: string;
-    createdAt: string;
-    chatRoomId?: string;
-}
+import { matchesApi } from '../api/matches';
+import { apiErrorMessage } from '../api/client';
+import { Match } from '../types/api';
 
 interface MatchState {
-    matches: Match[];
-    isLoading: boolean;
-    fetchMatches: () => Promise<void>;
-    acceptMatch: (matchId: string) => Promise<void>;
-    declineMatch: (matchId: string) => Promise<void>;
-    addMatch: (match: Match) => void;
+  matches: Match[];
+  isLoading: boolean;
+  error: string | null;
+  fetchMatches: () => Promise<void>;
+  reconfirm: (matchId: string) => Promise<Match>;
+  cancel: (matchId: string) => Promise<Match>;
+  rate: (matchId: string, stars: number) => Promise<void>;
+  upsert: (match: Match) => void;
 }
 
-const MOCK_MATCHES: Match[] = [
-    {
-        id: 'match1', shiftId: '1', shiftTitle: 'Morning Barista Needed',
-        employerId: 'emp1', employerName: 'Morning Brew Cafe',
-        score: 87, status: 'ACCEPTED',
-        expiresAt: new Date(Date.now() + 86400000).toISOString(),
-        createdAt: new Date(Date.now() - 3600000).toISOString(),
-        chatRoomId: 'chat1', workerId: '', workerName: '',
-    },
-    {
-        id: 'match2', shiftId: '2', shiftTitle: 'Kitchen Prep Cook',
-        employerId: 'emp2', employerName: 'Downtown Bistro',
-        score: 72, status: 'PENDING',
-        expiresAt: new Date(Date.now() + 72000000).toISOString(),
-        createdAt: new Date(Date.now() - 7200000).toISOString(),
-        workerId: '', workerName: '',
-    },
-];
+export const useMatchStore = create<MatchState>((set, get) => ({
+  matches: [],
+  isLoading: false,
+  error: null,
 
-export const useMatchStore = create<MatchState>((set) => ({
-    matches: [],
-    isLoading: false,
+  fetchMatches: async () => {
+    set({ isLoading: true, error: null });
+    try {
+      const matches = await matchesApi.mine();
+      set({ matches });
+    } catch (error) {
+      set({ error: apiErrorMessage(error) });
+    } finally {
+      set({ isLoading: false });
+    }
+  },
 
-    fetchMatches: async () => {
-        set({ isLoading: true });
-        try {
-            set({ matches: MOCK_MATCHES });
-        } catch (error) {
-            console.error('Failed to fetch matches:', error);
-        } finally {
-            set({ isLoading: false });
-        }
-    },
+  reconfirm: async (matchId: string) => {
+    const updated = await matchesApi.reconfirm(matchId);
+    get().upsert(updated);
+    return updated;
+  },
 
-    acceptMatch: async (matchId: string) => {
-        try {
-            set((state) => ({
-                matches: state.matches.map(match =>
-                    match.id === matchId ? { ...match, status: 'ACCEPTED' as const } : match
-                ),
-            }));
-        } catch (error) {
-            console.error('Failed to accept match:', error);
-        }
-    },
+  cancel: async (matchId: string) => {
+    const updated = await matchesApi.cancel(matchId);
+    get().upsert(updated);
+    return updated;
+  },
 
-    declineMatch: async (matchId: string) => {
-        try {
-            set((state) => ({
-                matches: state.matches.map(match =>
-                    match.id === matchId ? { ...match, status: 'DECLINED' as const } : match
-                ),
-            }));
-        } catch (error) {
-            console.error('Failed to decline match:', error);
-        }
-    },
+  rate: async (matchId: string, stars: number) => {
+    await matchesApi.rate(matchId, stars);
+  },
 
-    addMatch: (match: Match) => {
-        set((state) => ({
-            matches: [match, ...state.matches],
-        }));
-    },
+  upsert: (match: Match) => {
+    set(state => ({
+      matches: state.matches.some(m => m.id === match.id)
+        ? state.matches.map(m => (m.id === match.id ? match : m))
+        : [match, ...state.matches],
+    }));
+  },
 }));

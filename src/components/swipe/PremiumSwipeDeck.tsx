@@ -1,48 +1,48 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  View, Text, StyleSheet, Dimensions, TouchableOpacity,
+  View, Text, StyleSheet, Dimensions, TouchableOpacity, Alert,
 } from 'react-native';
 import { PremiumSwipeCard } from './PremiumSwipeCard';
 import { PREMIUM_COLORS, createShadow } from '../../constants/premium';
 import { useSwipeStore } from '../../store/swipeStore';
+import { apiErrorMessage } from '../../api/client';
+import { Shift, SwipeAction } from '../../types/api';
 import { Haptics } from '../../utils/haptics';
 
 const { width, height } = Dimensions.get('window');
 
-export const PremiumSwipeDeck: React.FC<{ onMatch?: (shift: any) => void }> = ({ onMatch }) => {
-  const { shifts, fetchShifts, swipe } = useSwipeStore();
-  const [currentIndex, setCurrentIndex] = useState(0);
+export const PremiumSwipeDeck: React.FC<{ onMatch?: (shift: Shift) => void }> = ({ onMatch }) => {
+  const { shifts, currentIndex, error, fetchShifts, swipe } = useSwipeStore();
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => { loadShifts(); }, []);
-
-  const loadShifts = async () => {
+  const loadShifts = useCallback(async () => {
     setIsLoading(true);
     await fetchShifts();
     setIsLoading(false);
-  };
+  }, [fetchShifts]);
 
-  const handleSwipeLeft = async () => {
-    if (currentIndex >= shifts.length) return;
-    await swipe(shifts[currentIndex].id, 'PASS');
-    setCurrentIndex(prev => prev + 1);
-  };
+  useEffect(() => { loadShifts(); }, [loadShifts]);
 
-  const handleSwipeRight = async () => {
-    if (currentIndex >= shifts.length) return;
-    const result = await swipe(shifts[currentIndex].id, 'LIKE');
-    setCurrentIndex(prev => prev + 1);
-    if (result.isMatch) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      onMatch?.(shifts[currentIndex]);
+  const doSwipe = async (action: SwipeAction) => {
+    const current = shifts[currentIndex];
+    if (!current) {return;}
+    try {
+      const result = await swipe(current.id, action);
+      if (action !== 'pass' && result.match_status === 'pending_employer') {
+        // Like/super-like = request gayi; asal match employer ke accept par hoga.
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        onMatch?.(current);
+      }
+    } catch (e) {
+      Alert.alert('Swipe fail', apiErrorMessage(e));
     }
   };
 
-  const handleSwipeUp = async () => {
-    if (currentIndex >= shifts.length) return;
-    await swipe(shifts[currentIndex].id, 'SUPER_LIKE');
-    setCurrentIndex(prev => prev + 1);
+  const handleSwipeLeft = () => doSwipe('pass');
+  const handleSwipeRight = () => doSwipe('like');
+  const handleSwipeUp = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    return doSwipe('super_like');
   };
 
   const shift = shifts[currentIndex];
@@ -57,12 +57,26 @@ export const PremiumSwipeDeck: React.FC<{ onMatch?: (shift: any) => void }> = ({
     );
   }
 
+  if (error && shifts.length === 0) {
+    return (
+      <View style={styles.center}>
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>Shifts load nahi hui</Text>
+          <Text style={styles.emptySub}>{error}</Text>
+          <TouchableOpacity style={styles.refreshBtn} onPress={loadShifts}>
+            <Text style={styles.refreshBtnText}>Dobara try karo</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
   if (!shift) {
     return (
       <View style={styles.center}>
         <View style={styles.emptyCard}>
-          <Text style={styles.emptyTitle}>No More Shifts</Text>
-          <Text style={styles.emptySub}>Check back later for new opportunities</Text>
+          <Text style={styles.emptyTitle}>Abhi koi shift nahi</Text>
+          <Text style={styles.emptySub}>Tumhare sheher me open shifts aate hi yahan dikhengi. Profile me city/area sahi rakho.</Text>
           <TouchableOpacity style={styles.refreshBtn} onPress={loadShifts}>
             <Text style={styles.refreshBtnText}>Refresh</Text>
           </TouchableOpacity>

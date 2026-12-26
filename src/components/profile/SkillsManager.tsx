@@ -4,10 +4,10 @@ import Ionicons from 'react-native-vector-icons/Ionicons';
 import { COLORS } from '../../constants/colors';
 
 const COMMON_SKILLS = [
-    'Barista', 'Customer Service', 'Cash Handling', 'Espresso',
-    'Kitchen Prep', 'Cleaning', 'Delivery', 'Biking',
-    'Food Safety', 'POS System', 'Bartending', 'Hosting',
-    'Dishwashing', 'Stocking', 'Cashier', 'Management',
+    'promoter', 'usher', 'registration', 'hosting',
+    'customer service', 'cash handling', 'barista', 'cafe',
+    'warehouse', 'packing', 'retail', 'sales',
+    'event setup', 'cleaning', 'delivery', 'driving',
 ];
 
 interface SkillsManagerProps {

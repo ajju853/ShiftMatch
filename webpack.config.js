@@ -16,9 +16,6 @@ module.exports = {
       'react-native$': 'react-native-web',
       '@react-native-async-storage/async-storage': path.resolve(__dirname, 'src/web/mocks/async-storage.js'),
       'react-native-keychain': path.resolve(__dirname, 'src/web/mocks/keychain.js'),
-      '@react-native-community/geolocation': path.resolve(__dirname, 'src/web/mocks/geolocation.js'),
-      'react-native-image-picker': path.resolve(__dirname, 'src/web/mocks/image-picker.js'),
-      'react-native-config': path.resolve(__dirname, 'src/web/mocks/react-native-config.js'),
       'react-native-screens': path.resolve(__dirname, 'src/web/mocks/react-native-screens.js'),
     },
     fallback: {

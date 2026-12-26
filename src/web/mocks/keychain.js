@@ -1,16 +1,23 @@
+// Web mock for react-native-keychain.
+// Native signature follow karta hai: setGenericPassword(username, password, { service })
+// Har `service` ki alag entry — access/refresh token ek doosre ko overwrite nahi karte.
 const storage = new Map();
 
+const serviceOf = (options) =>
+  (options && options.service) || 'default';
+
 export default {
-  setGenericPassword: async (service, username, password) => {
-    storage.set(service, { username, password });
+  setGenericPassword: async (username, password, options) => {
+    storage.set(serviceOf(options), { username, password });
     return true;
   },
-  getGenericPassword: async (service) => {
+  getGenericPassword: async (options) => {
+    const service = serviceOf(options);
     const entry = storage.get(service);
     return entry ? { ...entry, service } : false;
   },
-  resetGenericPassword: async (service) => {
-    storage.delete(service);
+  resetGenericPassword: async (options) => {
+    storage.delete(serviceOf(options));
     return true;
   },
 };

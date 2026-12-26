@@ -1,32 +1,50 @@
 import api from './client';
-import { ApiResponse } from '../types/api';
-import { User } from '../types/user';
+import {
+  OtpRequestResult,
+  ProfilePatch,
+  Role,
+  TokenResult,
+  User,
+} from '../types/api';
 
 export const authApi = {
-    requestOTP: async (phone: string): Promise<ApiResponse<{ expiresIn: number }>> => {
-        const response = await api.post('/auth/otp/request', { phone });
-        return response.data;
-    },
-    
-    verifyOTP: async (phone: string, code: string): Promise<ApiResponse<{
-        user: User;
-        accessToken: string;
-        refreshToken: string;
-    }>> => {
-        const response = await api.post('/auth/otp/verify', { phone, code });
-        return response.data;
-    },
-    
-    logout: async (): Promise<ApiResponse> => {
-        const response = await api.post('/auth/logout');
-        return response.data;
-    },
-    
-    refreshToken: async (refreshToken: string): Promise<ApiResponse<{
-        accessToken: string;
-        refreshToken: string;
-    }>> => {
-        const response = await api.post('/auth/refresh', { refreshToken });
-        return response.data;
-    },
+  /** OTP bhejo. Dev mode me response me dev_otp bhi aata hai. */
+  requestOtp: async (phone: string): Promise<OtpRequestResult> => {
+    const { data } = await api.post<OtpRequestResult>('/auth/otp/request', {
+      phone,
+    });
+    return data;
+  },
+
+  /**
+   * OTP verify. Naya user hai to role zaroori hai — bina role ke backend
+   * 400 deta hai ("role ... is required for a new user") aur OTP consume
+   * nahi hota, to role choose karke wahi code dobara bhej sakte hain.
+   */
+  verifyOtp: async (
+    phone: string,
+    code: string,
+    role?: Role,
+  ): Promise<TokenResult> => {
+    const { data } = await api.post<TokenResult>('/auth/otp/verify', {
+      phone,
+      code,
+      ...(role ? { role } : {}),
+    });
+    return data;
+  },
+
+  logout: async (refreshToken: string): Promise<void> => {
+    await api.post('/auth/logout', { refresh_token: refreshToken });
+  },
+
+  getMe: async (): Promise<User> => {
+    const { data } = await api.get<User>('/me');
+    return data;
+  },
+
+  patchMe: async (patch: ProfilePatch): Promise<User> => {
+    const { data } = await api.patch<User>('/me', patch);
+    return data;
+  },
 };

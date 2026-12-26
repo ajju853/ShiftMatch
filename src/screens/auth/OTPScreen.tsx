@@ -10,9 +10,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS } from '../../constants/colors';
+import { useAuthStore } from '../../store/authStore';
+import { apiErrorMessage } from '../../api/client';
 
 export default function OTPScreen({ route, navigation }: any) {
-    const { phone } = route.params;
+    const { phone, devOtp } = route.params;
+    const [devOtpShown, setDevOtpShown] = useState<string | null>(devOtp ?? null);
+    const verifyOtp = useAuthStore(state => state.verifyOtp);
+    const requestOtp = useAuthStore(state => state.requestOtp);
     const [code, setCode] = useState(['', '', '', '', '', '']);
     const [loading, setLoading] = useState(false);
     const [timer, setTimer] = useState(60);
@@ -25,17 +30,22 @@ export default function OTPScreen({ route, navigation }: any) {
         }
     }, [timer]);
 
-    const handleVerify = async () => {
-        const otpCode = code.join('');
-        if (otpCode.length !== 6) {
-            Alert.alert('Error', 'Please enter the 6-digit code');
+    const handleVerify = async (otpCode?: string) => {
+        const entered = otpCode ?? code.join('');
+        if (entered.length !== 6) {
+            Alert.alert('Error', '6-digit code daalo');
             return;
         }
         setLoading(true);
         try {
-            navigation.replace('RoleSelection');
+            const result = await verifyOtp(phone, entered);
+            if (result.needsRole) {
+                // Naya user: role choose karke wahi code dobara verify hoga.
+                navigation.replace('RoleSelection', { phone, code: entered });
+            }
+            // Warna auth state badal gaya hai, AppNavigator khud tabs kholega.
         } catch (error) {
-            Alert.alert('Error', 'Invalid code. Please try again.');
+            Alert.alert('Error', apiErrorMessage(error));
         } finally {
             setLoading(false);
         }
@@ -49,16 +59,18 @@ export default function OTPScreen({ route, navigation }: any) {
             inputs.current[index + 1]?.focus();
         }
         if (newCode.every(c => c.length === 1)) {
-            handleVerify();
+            handleVerify(newCode.join(''));
         }
     };
 
     const handleResend = async () => {
-        setTimer(60);
         try {
-            Alert.alert('Success', 'OTP resent successfully');
+            const freshDevOtp = await requestOtp(phone);
+            setDevOtpShown(freshDevOtp);
+            setTimer(60);
+            Alert.alert('Success', 'OTP dobara bhej diya');
         } catch (error) {
-            Alert.alert('Error', 'Failed to resend OTP');
+            Alert.alert('Error', apiErrorMessage(error));
         }
     };
 
@@ -69,12 +81,18 @@ export default function OTPScreen({ route, navigation }: any) {
                 <Text style={styles.subtitle}>
                     Enter the 6-digit code sent to {phone}
                 </Text>
-                
+
+                {__DEV__ && devOtpShown ? (
+                    <Text style={styles.devOtpText}>
+                        DEV MODE OTP: {devOtpShown} (asli SMS abhi nahi jaata)
+                    </Text>
+                ) : null}
+
                 <View style={styles.otpContainer}>
                     {code.map((digit, index) => (
                         <TextInput
                             key={index}
-                            ref={ref => inputs.current[index] = ref}
+                            ref={ref => { inputs.current[index] = ref; }}
                             style={styles.otpInput}
                             value={digit}
                             onChangeText={text => handleChange(text, index)}
@@ -84,18 +102,18 @@ export default function OTPScreen({ route, navigation }: any) {
                         />
                     ))}
                 </View>
-                
+
                 {loading ? (
                     <ActivityIndicator size="large" color={COLORS.primary} />
                 ) : (
                     <TouchableOpacity
                         style={styles.button}
-                        onPress={handleVerify}
+                        onPress={() => handleVerify()}
                     >
                         <Text style={styles.buttonText}>Verify</Text>
                     </TouchableOpacity>
                 )}
-                
+
                 {timer > 0 ? (
                     <Text style={styles.timerText}>Resend code in {timer}s</Text>
                 ) : (
@@ -128,6 +146,12 @@ const styles = StyleSheet.create({
         fontSize: 16,
         color: COLORS.textLight,
         marginBottom: 32,
+    },
+    devOtpText: {
+        textAlign: 'center',
+        color: COLORS.warning,
+        fontWeight: '700',
+        marginBottom: 16,
     },
     otpContainer: {
         flexDirection: 'row',

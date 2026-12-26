@@ -1,20 +1,33 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
     View,
     Text,
     TouchableOpacity,
     StyleSheet,
     Platform,
+    Alert,
+    ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS } from '../../constants/colors';
+import { useAuthStore } from '../../store/authStore';
+import { apiErrorMessage } from '../../api/client';
+import { Role } from '../../types/api';
 
-export default function RoleSelectionScreen({ navigation }: any) {
-    const selectRole = (role: 'WORKER' | 'EMPLOYER') => {
-        if (role === 'WORKER') {
-            navigation.navigate('WorkerOnboarding');
-        } else {
-            navigation.navigate('EmployerOnboarding');
+export default function RoleSelectionScreen({ route }: any) {
+    const { phone, code } = route.params;
+    const verifyOtp = useAuthStore(state => state.verifyOtp);
+    const [loadingRole, setLoadingRole] = useState<Role | null>(null);
+
+    const selectRole = async (role: Role) => {
+        setLoadingRole(role);
+        try {
+            // Role ke saath wahi OTP dobara verify — account ban jaayega aur
+            // AppNavigator role ke hisaab se sahi tabs kholega.
+            await verifyOtp(phone, code, role);
+        } catch (error) {
+            Alert.alert('Error', apiErrorMessage(error));
+            setLoadingRole(null);
         }
     };
 
@@ -22,10 +35,10 @@ export default function RoleSelectionScreen({ navigation }: any) {
         <SafeAreaView style={styles.container}>
             <View style={styles.content}>
                 <Text style={styles.title}>I am a...</Text>
-                
+
                 <TouchableOpacity
                     style={styles.roleCard}
-                    onPress={() => selectRole('WORKER')}
+                    onPress={() => selectRole('worker')}
                 >
                     <View style={styles.roleIcon}>
                         <Text style={styles.roleEmoji}>👨‍🎓</Text>
@@ -34,11 +47,12 @@ export default function RoleSelectionScreen({ navigation }: any) {
                     <Text style={styles.roleDescription}>
                         Find flexible shifts near you
                     </Text>
+                    {loadingRole === 'worker' && <ActivityIndicator color={COLORS.primary} />}
                 </TouchableOpacity>
-                
+
                 <TouchableOpacity
                     style={styles.roleCard}
-                    onPress={() => selectRole('EMPLOYER')}
+                    onPress={() => selectRole('employer')}
                 >
                     <View style={styles.roleIcon}>
                         <Text style={styles.roleEmoji}>🏢</Text>
@@ -47,6 +61,7 @@ export default function RoleSelectionScreen({ navigation }: any) {
                     <Text style={styles.roleDescription}>
                         Post shifts and find workers
                     </Text>
+                    {loadingRole === 'employer' && <ActivityIndicator color={COLORS.primary} />}
                 </TouchableOpacity>
             </View>
         </SafeAreaView>
