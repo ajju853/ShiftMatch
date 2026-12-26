@@ -1,5 +1,6 @@
 from datetime import date
 
+from app.timeutil import today_ist
 from tests.conftest import login, make_shift
 
 
@@ -11,7 +12,7 @@ def _like(client, worker, shift_id, action="like"):
 
 def test_full_flow_swipe_match_reconfirm_attendance_fee_rating(client, employer, worker):
     # Aaj ki shift taaki attendance mark ho sake; reconfirm window me bhi hai
-    shift = make_shift(client, employer, date=str(date.today()))
+    shift = make_shift(client, employer, date=str(today_ist()))
     swipe = _like(client, worker, shift["id"], "super_like")
     assert swipe["match_status"] == "pending_employer"
     match_id = swipe["match_id"]
@@ -50,7 +51,7 @@ def test_full_flow_swipe_match_reconfirm_attendance_fee_rating(client, employer,
 
 
 def test_no_show_no_fee_and_show_up_rate_drops(client, employer, worker):
-    shift = make_shift(client, employer, date=str(date.today()))
+    shift = make_shift(client, employer, date=str(today_ist()))
     match_id = _like(client, worker, shift["id"])["match_id"]
     client.post(f"/matches/{match_id}/accept", headers=employer["headers"])
     r = client.post(f"/matches/{match_id}/attendance", headers=employer["headers"],
@@ -74,7 +75,7 @@ def test_slots_full_goes_to_standby_and_promotion_on_cancel(client, employer, wo
     assert r["standby_position"] == 1
 
     # Pehla worker cancel kare to standby wala promote ho jaata hai
-    client.post(f"/matches/{m1}/cancel", headers=worker["headers"])
+    client.post(f"/matches/{m1}/cancel", headers=worker["headers"], json={"reason": "schedule_conflict"})
     mine = client.get("/matches/mine", headers=worker2["headers"]).json()
     assert mine[0]["status"] == "matched"
     assert mine[0]["standby_position"] is None

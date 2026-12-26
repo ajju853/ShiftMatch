@@ -1,122 +1,135 @@
 import React, { useState } from 'react';
-import {
-    View,
-    Text,
-    TouchableOpacity,
-    StyleSheet,
-    Platform,
-    Alert,
-    ActivityIndicator,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { COLORS } from '../../constants/colors';
-import { useAuthStore } from '../../store/authStore';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 import { apiErrorMessage } from '../../api/client';
-import { Role } from '../../types/api';
+import { Banner } from '../../components/ui/Feedback';
+import { Screen } from '../../components/ui/Screen';
+import { borderRadius, colors, palette, spacing, typography } from '../../constants/theme';
+import { useAuthStore } from '../../store/authStore';
+import { PublicRole } from '../../types/api';
+import { createShadow } from '../../utils/platform';
 
-export default function RoleSelectionScreen({ route }: any) {
-    const { phone, code } = route.params;
-    const verifyOtp = useAuthStore(state => state.verifyOtp);
-    const [loadingRole, setLoadingRole] = useState<Role | null>(null);
+interface Props {
+  route: { params: { phone: string; code: string } };
+}
 
-    const selectRole = async (role: Role) => {
-        setLoadingRole(role);
-        try {
-            // Role ke saath wahi OTP dobara verify — account ban jaayega aur
-            // AppNavigator role ke hisaab se sahi tabs kholega.
-            await verifyOtp(phone, code, role);
-        } catch (error) {
-            Alert.alert('Error', apiErrorMessage(error));
-            setLoadingRole(null);
-        }
-    };
+const ROLES: {
+  role: PublicRole;
+  icon: string;
+  title: string;
+  description: string;
+  points: string[];
+}[] = [
+  {
+    role: 'worker',
+    icon: 'briefcase-outline',
+    title: 'Main kaam dhundh raha/rahi hoon',
+    description: 'Worker — shifts dekho, apply karo, employer se seedha pay pao.',
+    points: ['Hamesha free', 'Pay pehle se saaf', 'Phone match ke baad hi share'],
+  },
+  {
+    role: 'employer',
+    icon: 'business-outline',
+    title: 'Mujhe staff chahiye',
+    description: 'Employer — shift post karo, applicants chuno, attendance lagao.',
+    points: ['Worker aaye tabhi fee', 'Verified badge ka option', 'Chat + schedule ek jagah'],
+  },
+];
 
-    return (
-        <SafeAreaView style={styles.container}>
-            <View style={styles.content}>
-                <Text style={styles.title}>I am a...</Text>
+/**
+ * New-user role pick (SCR-003). Only the two PUBLIC roles exist here —
+ * admin is internal and can never be chosen at signup. Role is permanent
+ * for this phone number; copy says so before the tap.
+ */
+export default function RoleSelectionScreen({ route }: Props) {
+  const { phone, code } = route.params;
+  const verifyOtp = useAuthStore(s => s.verifyOtp);
+  const [loadingRole, setLoadingRole] = useState<PublicRole | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-                <TouchableOpacity
-                    style={styles.roleCard}
-                    onPress={() => selectRole('worker')}
-                >
-                    <View style={styles.roleIcon}>
-                        <Text style={styles.roleEmoji}>👨‍🎓</Text>
-                    </View>
-                    <Text style={styles.roleTitle}>Student / Worker</Text>
-                    <Text style={styles.roleDescription}>
-                        Find flexible shifts near you
-                    </Text>
-                    {loadingRole === 'worker' && <ActivityIndicator color={COLORS.primary} />}
-                </TouchableOpacity>
+  const selectRole = async (role: PublicRole) => {
+    setLoadingRole(role);
+    setError(null);
+    try {
+      await verifyOtp(phone, code, role);
+      // Auth state badalte hi AppNavigator onboarding + sahi shell kholega.
+    } catch (e) {
+      setError(apiErrorMessage(e));
+      setLoadingRole(null);
+    }
+  };
 
-                <TouchableOpacity
-                    style={styles.roleCard}
-                    onPress={() => selectRole('employer')}
-                >
-                    <View style={styles.roleIcon}>
-                        <Text style={styles.roleEmoji}>🏢</Text>
-                    </View>
-                    <Text style={styles.roleTitle}>Business / Employer</Text>
-                    <Text style={styles.roleDescription}>
-                        Post shifts and find workers
-                    </Text>
-                    {loadingRole === 'employer' && <ActivityIndicator color={COLORS.primary} />}
-                </TouchableOpacity>
+  return (
+    <Screen width="auth">
+      <Text style={styles.title} accessibilityRole="header">
+        Tum kaun ho?
+      </Text>
+      <Text style={styles.subtitle}>
+        Ek baar chuno — ye role is mobile number ke liye permanent rahega. Baad me
+        badalna ho to support se baat karni hogi.
+      </Text>
+      {error ? <Banner tone="error" message={error} /> : null}
+      <View style={styles.list}>
+        {ROLES.map(item => (
+          <Pressable
+            key={item.role}
+            accessibilityRole="button"
+            accessibilityLabel={`${item.title}. ${item.description}`}
+            accessibilityState={{ disabled: loadingRole != null, busy: loadingRole === item.role }}
+            disabled={loadingRole != null}
+            onPress={() => selectRole(item.role)}
+            testID={`role-${item.role}`}
+            style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
+            <View style={styles.iconWrap}>
+              <Ionicons name={item.icon} size={28} color={colors.primary} />
             </View>
-        </SafeAreaView>
-    );
+            <Text style={styles.cardTitle}>{item.title}</Text>
+            <Text style={styles.cardDescription}>{item.description}</Text>
+            <View style={styles.points}>
+              {item.points.map(point => (
+                <View key={point} style={styles.pointRow}>
+                  <Ionicons name="checkmark-circle" size={16} color={colors.successDark} />
+                  <Text style={styles.pointText}>{point}</Text>
+                </View>
+              ))}
+            </View>
+            <Text style={styles.cta}>
+              {loadingRole === item.role ? 'Account ban raha hai…' : 'Isi se shuru karo →'}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </Screen>
+  );
 }
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: COLORS.background,
-    },
-    content: {
-        flex: 1,
-        justifyContent: 'center',
-        paddingHorizontal: 24,
-    },
-    title: {
-        fontSize: 32,
-        fontWeight: 'bold',
-        color: COLORS.text,
-        textAlign: 'center',
-        marginBottom: 32,
-    },
-    roleCard: {
-        backgroundColor: COLORS.surface,
-        borderRadius: 20,
-        padding: 24,
-        alignItems: 'center',
-        marginBottom: 16,
-        ...Platform.select({
-            web: { boxShadow: '0 2px 8px rgba(0,0,0,0.05)' },
-            default: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 },
-        }),
-    },
-    roleIcon: {
-        width: 70,
-        height: 70,
-        backgroundColor: `${COLORS.primary}10`,
-        borderRadius: 35,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 16,
-    },
-    roleEmoji: {
-        fontSize: 36,
-    },
-    roleTitle: {
-        fontSize: 20,
-        fontWeight: 'bold',
-        color: COLORS.text,
-        marginBottom: 8,
-    },
-    roleDescription: {
-        fontSize: 14,
-        color: COLORS.textLight,
-        textAlign: 'center',
-    },
+  title: { ...typography.h2, color: colors.textPrimary, marginTop: spacing[6] },
+  subtitle: { ...typography.body, color: colors.textSecondary, marginTop: spacing[2], marginBottom: spacing[6] },
+  list: { gap: spacing[4] },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: borderRadius.xl,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing[5],
+    gap: spacing[2],
+    ...createShadow(2, 0.06, 8, 2),
+  },
+  pressed: { opacity: 0.85, borderColor: colors.primary },
+  iconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 14,
+    backgroundColor: palette.primary[50],
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing[2],
+  },
+  cardTitle: { ...typography.h5, color: colors.textPrimary },
+  cardDescription: { ...typography.body, color: colors.textSecondary },
+  points: { gap: spacing[1], marginTop: spacing[2] },
+  pointRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2] },
+  pointText: { ...typography.body, color: colors.textPrimary },
+  cta: { ...typography.button, color: colors.primary, marginTop: spacing[3] },
 });

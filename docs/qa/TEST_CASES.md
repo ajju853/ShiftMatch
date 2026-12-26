@@ -1,0 +1,57 @@
+# ShiftMatch — Test Cases
+> Status key: **Implemented** = in code 2026-12-26 (backend 45 tests pass, coordinator re-ran) · **Partial** = backend done, UI/prod pending · **Planned** = not built. Known gaps G1–G13: see `KNOWN_ISSUES.md` (repo root, coordinator-kept).
+
+Derived from acceptance criteria; IDs map to requirements. Existing automated coverage in named files; Planned cases marked.
+- **TC-AUTH-001** Request OTP: Valid phone→200; 4th req/10min→429; dev_otp null in prod. File: test_auth.py. Status: Implemented.
+- **TC-AUTH-002** Verify OTP / sign up: Correct code→tokens; wrong counted; suspended/deleted blocked. File: test_auth.py. Status: Implemented.
+- **TC-AUTH-003** Refresh session (rotation): Old refresh reuse→401. File: test_auth.py. Status: Implemented.
+- **TC-AUTH-004** Logout: Revoked token cannot refresh. File: test_auth.py. Status: Implemented.
+- **TC-AUTH-005** Role & ownership authorisation: Matrix in QA/SECURITY_TESTING passes; G2 exception documented. File: test_auth/shifts/match_flow. Status: Implemented (G2 gap).
+- **TC-AUTH-006** Account deletion: Login impossible after; fees retained anonymised. File: test_phase2.py. Status: Implemented (UI Planned Phase 4).
+- **TC-WORKER-001** Worker profile: PATCH round-trips; stats computed from ratings/matches. File: test_auth.py. Status: Implemented (G8).
+- **TC-WORKER-002** Profile photo upload: Oversize/wrong type rejected; URL served /uploads (dev). File: test_phase2.py. Status: Implemented (UI Planned).
+- **TC-WORKER-003** Availability windows: PUT replaces set; GET returns it. File: test_phase2.py. Status: Implemented (UI Planned).
+- **TC-WORKER-004** Reliability stats: No history→null, score neutral 7/10. File: test_match_flow.py. Status: Implemented.
+- **TC-WORKER-005** Worker never pays: Grep/code review: no worker charge path. File: manual review. Status: Implemented (policy).
+- **TC-EMPLOYER-001** Employer profile: PATCH round-trips. File: test_auth.py. Status: Implemented (G8).
+- **TC-EMPLOYER-002** Fee ledger view: Totals = sum by status. File: test_match_flow.py. Status: Implemented.
+- **TC-EMPLOYER-003** Candidates list: Order asserted; Phase 3: no phone pre-match. File: test_match_flow.py. Status: Implemented (G1 High).
+- **TC-EMPLOYER-004** Repeat booking / favourites: —. File: —. Status: Planned.
+- **TC-SHIFT-001** Create shift: 201; invalid combos rejected. File: test_shifts.py. Status: Implemented.
+- **TC-SHIFT-002** Worker feed (scored): Ranked desc; filters work. File: test_shifts.py. Status: Implemented.
+- **TC-SHIFT-003** My shifts: Only own shifts. File: test_shifts.py. Status: Implemented.
+- **TC-SHIFT-004** Shift detail: Phase 3: no token→401. File: test_shifts.py. Status: Implemented (G2).
+- **TC-SHIFT-005** Patch shift: Owner patch ok; non-owner 403. File: test_shifts.py. Status: Implemented.
+- **TC-SHIFT-006** Cancel shift: Matches cancelled; feed excludes. File: test_shifts.py. Status: Implemented.
+- **TC-MATCH-001** Swipe like/pass/super-like: Unique (worker,shift) reused. File: test_match_flow.py. Status: Implemented.
+- **TC-MATCH-002** Accept / standby: Parallel accepts never exceed slots (concurrency test). File: test_match_flow/phase2. Status: Implemented (G7 residual).
+- **TC-MATCH-003** Reject candidate: Rejected cannot chat/accept. File: test_match_flow.py. Status: Implemented.
+- **TC-MATCH-004** Cancel match + promote standby: Promotion asserted in tests. File: test_match_flow.py. Status: Implemented.
+- **TC-MATCH-005** My matches: Own matches only. File: test_match_flow.py. Status: Implemented.
+- **TC-MATCH-006** Match expiration: Expired cannot accept (MATCH_EXPIRED target). File: test_phase2.py. Status: Implemented (scheduler Planned Phase 7).
+- **TC-MATCH-007** Compatibility score: Worked example 97; ordering test. File: test_shifts.py. Status: Implemented.
+- **TC-BOOKING-001** Reconfirm: In-window ok; outside 400. File: test_match_flow.py. Status: Implemented.
+- **TC-BOOKING-002** Availability conflict block: Overlap→409 clear error. File: test_phase2.py. Status: Implemented.
+- **TC-BOOKING-003** Attendance: Exactly one fee (unique match_id). File: test_match_flow.py. Status: Implemented.
+- **TC-BOOKING-004** Ratings: Averages on profile. File: test_match_flow.py. Status: Implemented.
+- **TC-BOOKING-005** Reconfirm reminders: Reminder row created (test). File: test_phase2.py. Status: Implemented (scheduler Planned).
+- **TC-CHAT-001** Chat history + send (REST): Outsider/pending 403. File: test_chat.py. Status: Implemented.
+- **TC-CHAT-002** Chat WebSocket: Peers receive; DB row exists. File: test_chat.py. Status: Implemented (G6).
+- **TC-CHAT-003** Read receipts + unread: Unread decrements. File: test_phase2.py. Status: Implemented (UI partial).
+- **TC-CHAT-004** Report/block in chat: —. File: —. Status: Planned.
+- **TC-PAYMENT-001** Fee creation: Unique match_id prevents double fee. File: test_match_flow.py. Status: Implemented.
+- **TC-PAYMENT-002** Invoice grouping: Amount=sum fees. File: test_phase2.py. Status: Implemented (sandbox).
+- **TC-PAYMENT-003** Pay initiate (sandbox): Replay returns same order. File: test_phase2.py. Status: Implemented (sandbox).
+- **TC-PAYMENT-004** Webhook verify + settle: captured→invoice+fees paid; failed→retryable; dup ignored. File: test_phase2.py. Status: Implemented (sandbox).
+- **TC-PAYMENT-005** Refund state machine: Fees owed again after refund. File: test_phase2.py. Status: Implemented (sandbox).
+- **TC-PAYMENT-006** Real Razorpay + wage non-routing: —. File: —. Status: Planned Phase 7.
+- **TC-ADMIN-001** Admin role + metrics: Seeded metrics match DB (smoke verified). File: test_phase2.py. Status: Implemented (UI Planned Phase 4).
+- **TC-ADMIN-002** User management: Suspend→login blocked. File: test_phase2.py. Status: Implemented (UI Planned).
+- **TC-ADMIN-003** Employer verification: Badge appears in feed. File: test_phase2.py. Status: Implemented (UI Planned).
+- **TC-ADMIN-004** Shift moderation: Hidden excluded from feed. File: test_phase2.py. Status: Implemented (UI Planned).
+- **TC-ADMIN-005** Disputes: Lifecycle test. File: test_phase2.py. Status: Implemented (UI Planned).
+- **TC-ADMIN-006** Audit log: Every admin mutation writes row. File: test_phase2.py. Status: Implemented (UI Planned).
+- **TC-NOTIF-001** In-app notifications: Rows created on triggers (tests). File: test_phase2.py. Status: Implemented (UI Planned Phase 4).
+- **TC-NOTIF-002** Unread + mark read: Count decrements. File: test_phase2.py. Status: Implemented (UI Planned).
+- **TC-NOTIF-003** Notification preferences: PATCH persists. File: test_phase2.py. Status: Implemented (UI Planned).
+- **TC-NOTIF-004** Push delivery (FCM): Real push NOT claimed. File: —. Status: Partial (stub).

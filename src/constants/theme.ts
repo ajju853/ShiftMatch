@@ -16,25 +16,33 @@ import { TextStyle } from 'react-native';
 
 export const palette = {
   // --- Primary: Indigo -----------------------------------------------------
+  // Violet premium identity (Ajju reference board): white on 600 #7C3AED = 5.9:1; 400 for text on dark.
   primary: {
-    50: '#EEF2FF',
-    100: '#E0E7FF',
-    200: '#C7D2FE',
-    300: '#A5B4FC',
-    400: '#818CF8',
-    500: '#6366F1',
-    600: '#4F46E5', // Original primary base
-    700: '#4338CA',
-    800: '#3730A3',
-    900: '#312E81',
-    950: '#1E1B4B',
+    50: '#221A4D',
+    100: '#2E2370',
+    200: '#4C1D95',
+    300: '#C4B5FD',
+    400: '#A78BFA',
+    500: '#8B5CF6',
+    600: '#7C3AED',
+    700: '#6D28D9',
+    800: '#5B21B6',
+    900: '#4C1D95',
+    950: '#2E1065',
+  },
+  // Deep navy brand surface (sidebar, auth hero, earnings header).
+  navy: {
+    700: '#1B1440',
+    800: '#120D33',
+    900: '#0B0824',
+    950: '#060418',
   },
 
   // --- Secondary: Cyan -----------------------------------------------------
   secondary: {
-    50: '#ECFEFF',
-    100: '#CFFAFE',
-    200: '#A5F3FC',
+    50: '#083344',
+    100: '#164E63',
+    200: '#155E75',
     300: '#67E8F9',
     400: '#22D3EE',
     500: '#06B6D4', // Original secondary base
@@ -47,8 +55,8 @@ export const palette = {
 
   // --- Accent: Amber -------------------------------------------------------
   accent: {
-    50: '#FFFBEB',
-    100: '#FEF3C7',
+    50: '#3A2A05',
+    100: '#713F12',
     200: '#FDE68A',
     300: '#FCD34D',
     400: '#FBBF24',
@@ -62,9 +70,9 @@ export const palette = {
 
   // --- Success: Emerald ----------------------------------------------------
   success: {
-    50: '#ECFDF5',
-    100: '#D1FAE5',
-    200: '#A7F3D0',
+    50: '#052E22',
+    100: '#064E3B',
+    200: '#065F46',
     300: '#6EE7B7',
     400: '#34D399',
     500: '#10B981', // Original success base
@@ -78,23 +86,23 @@ export const palette = {
   // --- Warning: Orange -----------------------------------------------------
   // Differentiated from accent (amber) for semantic distinction
   warning: {
-    50: '#FFF7ED',
-    100: '#FFEDD5',
-    200: '#FED7AA',
-    300: '#FDBA74',
-    400: '#FB923C',
-    500: '#F97316',
-    600: '#EA580C',
-    700: '#C2410C',
-    800: '#9A3412',
-    900: '#7C2D12',
-    950: '#431407',
+    50: '#3A2A05',
+    100: '#713F12',
+    200: '#FDE68A',
+    300: '#FCD34D',
+    400: '#FBBF24',
+    500: '#F59E0B',
+    600: '#D97706',
+    700: '#B45309',
+    800: '#92400E',
+    900: '#78350F',
+    950: '#451A03',
   },
 
   // --- Error: Red ----------------------------------------------------------
   error: {
-    50: '#FEF2F2',
-    100: '#FEE2E2',
+    50: '#3D0A14',
+    100: '#881337',
     200: '#FECACA',
     300: '#FCA5A5',
     400: '#F87171',
@@ -108,17 +116,17 @@ export const palette = {
 
   // --- Neutral: Slate (grays) ----------------------------------------------
   neutral: {
-    50: '#F8FAFC',
-    100: '#F1F5F9',
-    200: '#E2E8F0',
-    300: '#CBD5E1',
-    400: '#94A3B8',
-    500: '#64748B',
-    600: '#475569',
-    700: '#334155',
-    800: '#1E293B',
-    900: '#0F172A',
-    950: '#020617',
+    50: '#0D1430',
+    100: '#16204A',
+    200: '#26315E',
+    300: '#3A4778',
+    400: '#7C89B8',
+    500: '#9AA7CC',
+    600: '#B6C0DC',
+    700: '#D3DAEE',
+    800: '#E6EBF7',
+    900: '#F4F6FC',
+    950: '#FFFFFF',
   },
 } as const;
 
@@ -131,16 +139,23 @@ export const palette = {
 
 export const colors = {
   // -- Surfaces -----------------------------------------------------------
-  background: palette.neutral[50],
-  surface: '#FFFFFF',
-  surfaceAlt: palette.neutral[100],
-  surfaceElevated: '#FFFFFF',
-  overlay: 'rgba(0, 0, 0, 0.5)',
+  background: '#070B21', // deep navy-violet premium identity (Ajju reference direction)
+  surface: '#111936',
+  surfaceAlt: '#1A2350',
+  surfaceElevated: '#18204A',
+  overlay: 'rgba(3, 5, 20, 0.72)',
+  sidebarBackground: palette.navy[950],
+  sidebarSurface: palette.navy[800],
+  sidebarText: '#B9C2E4',
+  sidebarTextActive: '#FFFFFF',
+  sidebarBorder: 'rgba(255,255,255,0.10)',
 
   // -- Text ---------------------------------------------------------------
-  textPrimary: palette.neutral[900],
-  textSecondary: palette.neutral[600],
-  textTertiary: palette.neutral[400],
+  textPrimary: '#F5F7FF',
+  textSecondary: '#B9C2E4',
+  // neutral[500] (#64748B, 4.76:1 on white) — neutral[400] failed WCAG AA
+  // for body/meta text (2.56:1) in the Phase 8 audit.
+  textTertiary: '#93A0C4',
   textInverse: '#FFFFFF',
   textOnPrimary: '#FFFFFF',
   textOnSecondary: '#FFFFFF',
@@ -148,69 +163,71 @@ export const colors = {
   textLink: palette.primary[600],
 
   // -- Brand --------------------------------------------------------------
-  primary: palette.primary[600],
-  primaryLight: palette.primary[400],
-  primaryDark: palette.primary[800],
+  primary: palette.primary[400], // light violet for text/icons on dark (AA)
+  primaryLight: palette.primary[300],
+  primaryDark: palette.primary[600],
   secondary: palette.secondary[500],
   secondaryLight: palette.secondary[300],
   accent: palette.accent[500],
   accentLight: palette.accent[200],
-  gradientStart: palette.primary[600],
-  gradientEnd: palette.primary[900],
 
   // -- Feedback -----------------------------------------------------------
-  success: palette.success[500],
+  // Filled surfaces with white text use the 600/700 shades (500 fails AA).
+  success: palette.success[400],
+  successDark: palette.success[300], // light green text on dark
   successLight: palette.success[200],
   successBackground: palette.success[50],
-  warning: palette.warning[500],
+  warning: palette.warning[400],
+  warningDark: palette.warning[300],
   warningLight: palette.warning[200],
   warningBackground: palette.warning[50],
-  error: palette.error[500],
+  error: palette.error[400],
+  errorDark: palette.error[300],
   errorLight: palette.error[200],
   errorBackground: palette.error[50],
 
   // -- Borders ------------------------------------------------------------
-  border: palette.neutral[200],
-  borderLight: palette.neutral[100],
+  border: '#26315E',
+  borderLight: '#1C2650',
   borderFocus: palette.primary[500],
-  borderError: palette.error[500],
-  borderSuccess: palette.success[500],
+  borderError: palette.error[600],
+  borderSuccess: palette.success[600],
 
   // -- Interactive States --------------------------------------------------
-  pressed: palette.neutral[200],
-  disabledBackground: palette.neutral[200],
-  disabledText: palette.neutral[400],
-  skeleton: palette.neutral[200],
-  skeletonHighlight: palette.neutral[50],
+  pressed: '#232C55',
+  disabledBackground: '#232C55',
+  disabledText: '#8B97BC',
+  skeleton: '#1E2952',
+  skeletonHighlight: '#2A3768',
 
   // -- Component-specific --------------------------------------------------
   star: palette.accent[500],
   starEmpty: palette.neutral[200],
   chipBackground: palette.primary[50],
-  chipText: palette.primary[600],
+  chipText: palette.primary[300],
   skillSelected: palette.primary[600],
-  skillUnselected: palette.neutral[100],
+  skillUnselected: '#1A2350',
   skillTextSelected: '#FFFFFF',
-  skillTextUnselected: palette.neutral[600],
-  sliderTrack: palette.neutral[200],
+  skillTextUnselected: '#B9C2E4',
+  sliderTrack: '#26315E',
   sliderActive: palette.primary[600],
   stepActive: palette.primary[600],
-  stepCompleted: palette.success[500],
-  stepInactive: palette.neutral[200],
-  inputBackground: palette.neutral[50],
-  inputBorder: palette.neutral[200],
-  inputFocusBorder: palette.primary[600],
+  stepCompleted: palette.success[600],
+  stepInactive: '#26315E',
+  inputBackground: '#0D1430',
+  inputBorder: '#2A3565',
+  inputFocusBorder: palette.primary[400],
 
   // -- Shadows ------------------------------------------------------------
-  cardShadow: 'rgba(0, 0, 0, 0.06)',
+  cardShadow: 'rgba(0, 0, 0, 0.45)',
   shadowColor: '#000000',
 
   // -- Maps ---------------------------------------------------------------
-  mapPlaceholder: palette.neutral[200],
+  mapPlaceholder: '#1A2350',
 
   // -- Misc ---------------------------------------------------------------
-  logout: palette.error[500],
-  editButton: palette.primary[600],
+  logout: palette.error[400],
+  editButton: palette.primary[400],
 
   // -- Dark mode overrides (used by useTheme hook) -------------------------
   dark: {
@@ -221,7 +238,7 @@ export const colors = {
     overlay: 'rgba(0, 0, 0, 0.7)',
     textPrimary: palette.neutral[50],
     textSecondary: palette.neutral[300],
-    textTertiary: palette.neutral[500],
+    textTertiary: '#93A0C4',
     border: palette.neutral[700],
     borderLight: palette.neutral[800],
     inputBackground: palette.neutral[800],
@@ -320,6 +337,20 @@ export const fontWeight = {
 // ---------------------------------------------------------------------------
 
 export const typography: Record<string, TextStyle> = {
+  display: {
+    fontFamily: fontFamily.bold,
+    fontSize: 34,
+    lineHeight: 38,
+    fontWeight: '800',
+    letterSpacing: -0.8,
+  },
+  cardTitle: {
+    fontFamily: fontFamily.bold,
+    fontSize: 26,
+    lineHeight: 31,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
   h1: {
     fontFamily: fontFamily.bold,
     fontSize: fontSize['4xl'],   // 32
@@ -579,7 +610,7 @@ export const layout = {
   inputBorderRadius: borderRadius.lg,        // 12px
 
   // -- Chips ---------------------------------------------------------------
-  chipHeight: 32,
+  chipHeight: 40, // + hitSlop reaches the 44px touch target
   chipPaddingHorizontal: spacing[3],         // 12px
   chipBorderRadius: borderRadius.full,       // 9999px (pill)
 
@@ -615,6 +646,16 @@ export const breakpoints = {
   phoneWide: 375,
   tablet: 768,
   desktop: 1024,
+  wide: 1280,
+} as const;
+
+/** Content column widths per surface (responsive spec). */
+export const contentWidth = {
+  worker: 640,
+  employer: 1120,
+  admin: 1200,
+  auth: 440,
+  form: 720,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -641,6 +682,58 @@ export const accessibility = {
 } as const;
 
 // ---------------------------------------------------------------------------
+// 12b. STATUS TONES — one mapping for match/shift/fee/invoice/dispute states.
+// Always rendered with a text label (never colour alone). fg/bg pairs meet
+// WCAG AA for the 12px semibold badge text.
+// ---------------------------------------------------------------------------
+
+export type StatusTone = 'primary' | 'success' | 'warning' | 'error' | 'neutral' | 'accent';
+
+export const statusTones: Record<StatusTone, { fg: string; bg: string; dot: string }> = {
+  primary: { fg: palette.primary[300], bg: palette.primary[50], dot: palette.primary[400] },
+  success: { fg: palette.success[300], bg: palette.success[50], dot: palette.success[400] },
+  warning: { fg: palette.warning[300], bg: palette.warning[50], dot: palette.warning[400] },
+  error: { fg: palette.error[300], bg: palette.error[50], dot: palette.error[400] },
+  neutral: { fg: '#C6CFE8', bg: '#1A2350', dot: '#93A0C4' },
+  accent: { fg: palette.accent[300], bg: palette.accent[50], dot: palette.accent[400] },
+};
+
+// ---------------------------------------------------------------------------
+// 12c. DISCOVER DECK (Phase 8 refinement — Ajju: premium swipe experience)
+// Code-drawn category hero art: [deep, vivid, glow] per category. White text
+// sits on the deep end / scrim (AA); vivid is art only, never body text.
+// Stamp colours are filled/bordered labels with text, never colour alone.
+// ---------------------------------------------------------------------------
+
+export const discover = {
+  cardRadius: 28,
+  heroHeightRatio: 0.38,
+  stamp: {
+    like: { fg: palette.success[300], bg: 'rgba(5,46,34,0.92)', border: palette.success[400] },
+    pass: { fg: palette.error[300], bg: 'rgba(61,10,20,0.92)', border: palette.error[400] },
+    super: { fg: palette.primary[300], bg: 'rgba(34,26,77,0.94)', border: palette.primary[400] },
+  },
+  action: {
+    pass: { bg: '#1A1030', fg: palette.error[400], ring: '#7F1D1D' },
+    super: { bg: '#1A1440', fg: palette.primary[300], ring: palette.primary[200] },
+    like: { bg: palette.success[600], fg: colors.textInverse, ring: palette.success[200] },
+    undo: { bg: '#1A1830', fg: palette.accent[400], ring: '#713F12' },
+  },
+  categoryArt: {
+    promoter: { deep: '#3B0764', vivid: '#9333EA', glow: '#E879F9', icon: 'megaphone' },
+    usher: { deep: '#082F49', vivid: '#0284C7', glow: '#38BDF8', icon: 'people' },
+    event_hospitality: { deep: '#431407', vivid: '#EA580C', glow: '#FBBF24', icon: 'restaurant' },
+    cafe: { deep: '#292524', vivid: '#B45309', glow: '#F59E0B', icon: 'cafe' },
+    warehouse: { deep: '#022C22', vivid: '#059669', glow: '#34D399', icon: 'cube' },
+    retail: { deep: '#500724', vivid: '#DB2777', glow: '#F472B6', icon: 'storefront' },
+    other: { deep: palette.navy[900], vivid: palette.primary[600], glow: palette.secondary[400], icon: 'briefcase' },
+  },
+  scrim: 'rgba(4,6,24,0.74)',
+  brandGradient: ['#2E1065', '#7C3AED', '#D946EF'] as const,
+  glassPill: 'rgba(8,10,32,0.78)',
+} as const;
+
+// ---------------------------------------------------------------------------
 // 13. EXPORT AGGREGATOR
 // ---------------------------------------------------------------------------
 
@@ -660,7 +753,10 @@ const theme = {
   animation,
   layout,
   breakpoints,
+  contentWidth,
+  statusTones,
   accessibility,
+  discover,
 } as const;
 
 export type Theme = typeof theme;

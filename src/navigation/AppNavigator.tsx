@@ -1,50 +1,94 @@
 import React, { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
-import AuthNavigator from './AuthNavigator';
-import WorkerNavigator from './WorkerNavigator';
-import EmployerNavigator from './EmployerNavigator';
+import { StyleSheet, Text, View } from 'react-native';
+import { BrandLockup } from '../components/ui/Brand';
+import { Button } from '../components/ui/Button';
+import { CardSkeletonList } from '../components/ui/Feedback';
+import { Screen } from '../components/ui/Screen';
+import { colors, spacing, typography } from '../constants/theme';
+import OnboardingScreen from '../screens/common/OnboardingScreen';
 import { useAuthStore } from '../store/authStore';
-import { DEV_AUTO_LOGIN } from '../constants/config';
-import { COLORS } from '../constants/colors';
+import AdminNavigator from './AdminNavigator';
+import AuthNavigator from './AuthNavigator';
+import EmployerNavigator from './EmployerNavigator';
+import { resolveShell } from './roleRouting';
+import WorkerNavigator from './WorkerNavigator';
 
+/**
+ * Root routing by session + role (resolveShell, unit-tested):
+ * bootstrapping → auth → worker / employer / admin (internal) / suspended.
+ * New signups see skippable onboarding first; it stays resumable from Profile.
+ */
 export default function AppNavigator() {
-  const { isAuthenticated, isBootstrapping, user, bootstrap } = useAuthStore();
+  const isBootstrapping = useAuthStore(s => s.isBootstrapping);
+  const isAuthenticated = useAuthStore(s => s.isAuthenticated);
+  const user = useAuthStore(s => s.user);
+  const needsOnboarding = useAuthStore(s => s.needsOnboarding);
+  const completeOnboarding = useAuthStore(s => s.completeOnboarding);
+  const bootstrap = useAuthStore(s => s.bootstrap);
+  const logout = useAuthStore(s => s.logout);
 
   useEffect(() => {
     bootstrap();
   }, [bootstrap]);
 
-  // Purana __DEV__ auto-login bypass ab explicit flag ke peeche hai,
-  // default OFF (src/constants/config.ts). Prod me __DEV__ false hota hai.
-  const devBypass = __DEV__ && DEV_AUTO_LOGIN;
+  const shell = resolveShell({ isBootstrapping, isAuthenticated, user });
 
-  if (isBootstrapping && !devBypass) {
+  if (shell === 'bootstrapping') {
     return (
-      <View style={styles.loading}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
-      </View>
+      <Screen width="auth" scroll={false}>
+        <View style={styles.boot}>
+          <BrandLockup tagline="Find Flexible Shifts Near You" />
+          <Text style={styles.bootText}>Session check ho raha hai…</Text>
+          <CardSkeletonList count={2} />
+        </View>
+      </Screen>
     );
   }
-
-  return (
-    <NavigationContainer>
-      {devBypass || (isAuthenticated && user?.role === 'worker') ? (
-        <WorkerNavigator />
-      ) : isAuthenticated && user?.role === 'employer' ? (
-        <EmployerNavigator />
-      ) : (
-        <AuthNavigator />
-      )}
-    </NavigationContainer>
-  );
+  if (shell === 'auth') {
+    return <AuthNavigator />;
+  }
+  if (shell === 'suspended') {
+    return (
+      <Screen width="auth" scroll={false}>
+        <View style={styles.boot}>
+          <BrandLockup tagline="Find • Hire • Work" />
+          <Text style={styles.suspendedTitle}>Account suspended hai</Text>
+          <Text style={styles.bootText}>
+            Tumhara account abhi istemal nahi ho sakta. Agar ye galti lagti hai to
+            ShiftMatch support se sampark karo — suspension ki wajah wahi bata sakenge.
+          </Text>
+          <Button label="Logout karo" variant="secondary" onPress={logout} />
+        </View>
+      </Screen>
+    );
+  }
+  if (needsOnboarding && (shell === 'worker' || shell === 'employer')) {
+    return (
+      <OnboardingScreen
+        navigation={{
+          navigate: () => completeOnboarding(),
+          goBack: completeOnboarding,
+          canGoBack: false,
+        }}
+        params={{}}
+      />
+    );
+  }
+  if (shell === 'admin') {
+    return <AdminNavigator />;
+  }
+  if (shell === 'employer') {
+    return <EmployerNavigator />;
+  }
+  return <WorkerNavigator />;
 }
 
 const styles = StyleSheet.create({
-  loading: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.background,
+  boot: { flex: 1, justifyContent: 'center', gap: spacing[4], paddingVertical: spacing[8] },
+  bootText: { ...typography.body, color: colors.textSecondary, textAlign: 'center' },
+  suspendedTitle: {
+    ...typography.h3,
+    color: colors.errorDark,
+    textAlign: 'center',
   },
 });

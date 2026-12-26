@@ -17,7 +17,7 @@ const BASE = process.env.API_BASE || 'http://localhost:8000';
 const stamp = Date.now().toString().slice(-8);
 const employerPhone = `+9198${stamp}`;
 const workerPhone = `+9197${stamp}`;
-const today = new Date().toISOString().slice(0, 10);
+const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }); // IST today; shift window below spans full day so feed+attendance both valid any time
 
 let step = 0;
 const ok = (label, extra = '') => {
@@ -88,8 +88,8 @@ async function main() {
       category: 'promoter',
       description: 'Weekend mall activation',
       date: today,
-      start_time: '10:00:00',
-      end_time: '18:00:00',
+      start_time: '00:01',
+      end_time: '23:59',
       city: 'Pune',
       area: 'Baner',
       pay_inr: 1500,

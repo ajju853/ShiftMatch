@@ -6,6 +6,8 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
+from app.timeutil import today_ist
+from app.ratelimit import reset_rate_limits
 
 engine = create_engine(
     "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
@@ -28,7 +30,9 @@ app.dependency_overrides[get_db] = override_get_db
 def fresh_db():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+    reset_rate_limits()
     yield
+    reset_rate_limits()
 
 
 @pytest.fixture()
@@ -80,9 +84,9 @@ def make_shift(client, employer, **overrides):
         "title": "Mall brand promoter",
         "category": "promoter",
         "description": "Weekend mall activation",
-        "date": str(date.today() + timedelta(days=1)),
+        "date": str(today_ist() + timedelta(days=1)),
         "start_time": "10:00:00",
-        "end_time": "18:00:00",
+        "end_time": "23:59:00",  # today-shifts stay open all day (IST)
         "city": "Pune",
         "area": "Baner",
         "pay_inr": 1500,

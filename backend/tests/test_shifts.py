@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 
+from app.timeutil import today_ist
 from tests.conftest import login, make_shift
 
 
@@ -16,7 +17,7 @@ def test_employer_creates_shift_worker_sees_in_feed(client, employer, worker):
 
 def test_worker_cannot_create_shift(client, worker):
     r = client.post("/shifts", headers=worker["headers"], json={
-        "title": "X shift", "category": "cafe", "date": str(date.today() + timedelta(days=1)),
+        "title": "X shift", "category": "cafe", "date": str(today_ist() + timedelta(days=1)),
         "start_time": "10:00:00", "end_time": "18:00:00", "city": "Pune", "area": "Baner",
         "pay_inr": 1000,
     })
@@ -32,7 +33,7 @@ def test_employer_cannot_swipe_or_see_feed(client, employer):
 
 def test_past_shift_rejected(client, employer):
     r = client.post("/shifts", headers=employer["headers"], json={
-        "title": "Old shift", "category": "cafe", "date": str(date.today() - timedelta(days=1)),
+        "title": "Old shift", "category": "cafe", "date": str(today_ist() - timedelta(days=1)),
         "start_time": "10:00:00", "end_time": "18:00:00", "city": "Pune", "area": "Baner",
         "pay_inr": 1000,
     })
@@ -42,7 +43,7 @@ def test_past_shift_rejected(client, employer):
 def test_feed_only_same_city_and_open(client, employer, worker):
     make_shift(client, employer, city="Mumbai", area="Andheri")
     cancelled = make_shift(client, employer, title="Cancelled one")
-    client.post(f"/shifts/{cancelled['id']}/cancel", headers=employer["headers"])
+    client.post(f"/shifts/{cancelled['id']}/cancel", headers=employer["headers"], json={"reason": "schedule_conflict"})
     feed = client.get("/shifts", headers=worker["headers"]).json()
     assert feed == []
 
@@ -61,5 +62,5 @@ def test_only_owner_can_patch_or_cancel(client, employer):
     other = login(client, "+919876500099", "employer")
     assert client.patch(f"/shifts/{shift['id']}", headers=other["headers"],
                         json={"pay_inr": 2000}).status_code == 403
-    assert client.post(f"/shifts/{shift['id']}/cancel", headers=other["headers"]).status_code == 403
+    assert client.post(f"/shifts/{shift['id']}/cancel", headers=other["headers"], json={"reason": "schedule_conflict"}).status_code == 403
     assert client.get(f"/shifts/{shift['id']}/candidates", headers=other["headers"]).status_code == 403

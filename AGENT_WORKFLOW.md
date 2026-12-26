@@ -1,0 +1,4 @@
+# ShiftMatch — Agent Workflow
+> Status key: **Implemented** = in code 2026-12-26 (backend 45 tests pass, coordinator re-ran) · **Partial** = backend done, UI/prod pending · **Planned** = not built. Known gaps G1–G13: see `KNOWN_ISSUES.md` (repo root, coordinator-kept).
+
+Coordinator (Zuck) + specialist teams (backend/frontend/docs/QA/security). Rules: work only in this repo branch feat/complete-product; commit per phase; no push/deploy/real credentials/payments/SMS without Ajju; never overwrite Ajju changes; no destructive git; migrations every DB change; validation FE/API/service/DB, critical server-side; never report unverified work complete; record evidence in IMPLEMENTATION_STATUS/TEST_RESULTS/KNOWN_ISSUES/NEXT_SESSION; docs match code spot-verified, Implemented vs Planned honest, no fabricated metrics.
