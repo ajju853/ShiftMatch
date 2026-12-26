@@ -3,13 +3,20 @@ import { View, Text, StyleSheet, SafeAreaView, StatusBar, TouchableOpacity } fro
 import { PremiumSwipeDeck } from '../../components/swipe/PremiumSwipeDeck';
 import { MatchModal } from '../../components/common/MatchModal';
 import { PREMIUM_COLORS } from '../../constants/premium';
+import { Shift } from '../../types/api';
 
 export default function PremiumWorkerDashboard({ navigation }: any) {
   const [matchVisible, setMatchVisible] = useState(false);
-  const [currentMatch, setCurrentMatch] = useState<any>(null);
+  const [currentMatch, setCurrentMatch] = useState<{
+    employerName?: string;
+    shiftTitle?: string;
+  } | null>(null);
 
-  const handleMatch = (shift: any) => {
-    setCurrentMatch(shift);
+  const handleMatch = (shift: Shift) => {
+    setCurrentMatch({
+      employerName: shift.employer_business_name || 'Employer',
+      shiftTitle: shift.title,
+    });
     setMatchVisible(true);
   };
 

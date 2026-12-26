@@ -1,104 +1,114 @@
 import { create } from 'zustand';
+import { chatApi } from '../api/chat';
+import { matchesApi } from '../api/matches';
+import { apiErrorMessage } from '../api/client';
+import {
+  connectMatchChat,
+  MatchChatConnection,
+} from '../services/websocket';
+import { Match, Message } from '../types/api';
 
-export interface Message {
-    id: string;
-    chatRoomId: string;
-    senderId: string;
-    content: string;
-    isRead: boolean;
-    createdAt: string;
-}
-
+/**
+ * Chat rooms = wo matches jahan chat khul sakta hai
+ * (matched / confirmed / attended). Alag chat-room API nahi hai backend me.
+ */
 export interface ChatRoom {
-    id: string;
-    matchId: string;
-    otherUser: { id: string; name: string; avatar?: string };
-    shiftTitle: string;
-    lastMessage?: { content: string; createdAt: string; senderId: string; isRead: boolean };
-    unreadCount: number;
-    updatedAt: string;
+  matchId: string;
+  otherName: string;
+  shiftTitle: string;
+  status: Match['status'];
 }
 
-interface ChatState {
-    chatRooms: ChatRoom[];
-    messages: Record<string, Message[]>;
-    isLoading: boolean;
-    fetchChatRooms: () => Promise<void>;
-    fetchMessages: (chatRoomId: string) => Promise<void>;
-    sendMessage: (chatRoomId: string, content: string) => Promise<void>;
-    markAsRead: (chatRoomId: string) => Promise<void>;
-    addMessage: (chatRoomId: string, message: Message) => void;
-}
-
-const MOCK_CHAT_ROOMS: ChatRoom[] = [
-    {
-        id: 'chat1', matchId: 'match1',
-        otherUser: { id: 'emp1', name: 'Morning Brew Cafe' },
-        shiftTitle: 'Morning Barista Needed',
-        lastMessage: { content: 'See you Monday at 7am!', createdAt: new Date(Date.now() - 1800000).toISOString(), senderId: 'emp1', isRead: false },
-        unreadCount: 1, updatedAt: new Date(Date.now() - 1800000).toISOString(),
-    },
+const CHAT_OPEN_STATUSES: Match['status'][] = [
+  'matched',
+  'confirmed',
+  'attended',
 ];
 
-const MOCK_MESSAGES: Record<string, Message[]> = {
-    chat1: [
-        { id: 'msg1', chatRoomId: 'chat1', senderId: 'emp1', content: 'Hi! When can you start?', isRead: true, createdAt: new Date(Date.now() - 7200000).toISOString() },
-        { id: 'msg2', chatRoomId: 'chat1', senderId: 'worker1', content: 'I can start Monday morning!', isRead: true, createdAt: new Date(Date.now() - 7000000).toISOString() },
-        { id: 'msg3', chatRoomId: 'chat1', senderId: 'emp1', content: 'Perfect! See you Monday at 7am!', isRead: false, createdAt: new Date(Date.now() - 1800000).toISOString() },
-    ],
+interface ChatState {
+  rooms: ChatRoom[];
+  messages: Record<string, Message[]>;
+  isLoading: boolean;
+  error: string | null;
+  fetchRooms: (myRole: 'worker' | 'employer') => Promise<void>;
+  openChat: (matchId: string) => Promise<void>;
+  closeChat: () => void;
+  sendMessage: (matchId: string, body: string) => Promise<void>;
+}
+
+let connection: MatchChatConnection | null = null;
+let connectedMatchId: string | null = null;
+
+const appendMessage = (
+  messages: Record<string, Message[]>,
+  message: Message,
+): Record<string, Message[]> => {
+  const existing = messages[message.match_id] || [];
+  if (existing.some(m => m.id === message.id)) {
+    return messages; // WS echo / REST dono se aaya to duplicate nahi.
+  }
+  return { ...messages, [message.match_id]: [...existing, message] };
 };
 
-export const useChatStore = create<ChatState>((set, get) => ({
-    chatRooms: [],
-    messages: {},
-    isLoading: false,
+export const useChatStore = create<ChatState>(set => ({
+  rooms: [],
+  messages: {},
+  isLoading: false,
+  error: null,
 
-    fetchChatRooms: async () => {
-        set({ isLoading: true });
-        try {
-            set({ chatRooms: MOCK_CHAT_ROOMS });
-        } catch (error) {
-            console.error('Failed to fetch chat rooms:', error);
-        } finally {
-            set({ isLoading: false });
-        }
-    },
-
-    fetchMessages: async (chatRoomId: string) => {
-        try {
-            set({ messages: { ...get().messages, [chatRoomId]: MOCK_MESSAGES[chatRoomId] || [] } });
-        } catch (error) {
-            console.error('Failed to fetch messages:', error);
-        }
-    },
-
-    sendMessage: async (chatRoomId: string, content: string) => {
-        const newMessage: Message = {
-            id: Date.now().toString(), chatRoomId, senderId: 'worker1',
-            content, isRead: false, createdAt: new Date().toISOString(),
-        };
-        set((state) => ({
-            messages: { ...state.messages, [chatRoomId]: [...(state.messages[chatRoomId] || []), newMessage] },
+  fetchRooms: async (myRole: 'worker' | 'employer') => {
+    set({ isLoading: true, error: null });
+    try {
+      const matches = await matchesApi.mine();
+      const rooms: ChatRoom[] = matches
+        .filter(m => CHAT_OPEN_STATUSES.includes(m.status))
+        .map(m => ({
+          matchId: m.id,
+          // MatchOut me doosri party ka naam nahi aata; worker ko business
+          // naam shift se milta hai, employer ko worker ka naam candidate
+          // list me milta hai — yahan shift title hi pehchan hai.
+          otherName:
+            myRole === 'worker'
+              ? m.shift?.employer_business_name || 'Employer'
+              : 'Worker',
+          shiftTitle: m.shift?.title || 'Shift',
+          status: m.status,
         }));
-    },
+      set({ rooms });
+    } catch (error) {
+      set({ error: apiErrorMessage(error) });
+    } finally {
+      set({ isLoading: false });
+    }
+  },
 
-    markAsRead: async (chatRoomId: string) => {
-        set((state) => ({
-            chatRooms: state.chatRooms.map(room =>
-                room.id === chatRoomId ? { ...room, unreadCount: 0 } : room
-            ),
-            messages: {
-                ...state.messages,
-                [chatRoomId]: state.messages[chatRoomId]?.map(msg =>
-                    msg.senderId !== 'worker1' ? { ...msg, isRead: true } : msg
-                ) || [],
-            },
-        }));
-    },
+  openChat: async (matchId: string) => {
+    const history = await chatApi.messages(matchId);
+    set(state => ({
+      messages: { ...state.messages, [matchId]: history },
+    }));
+    if (connectedMatchId !== matchId) {
+      connection?.close();
+      connectedMatchId = matchId;
+      connection = await connectMatchChat(matchId, message => {
+        set(state => ({ messages: appendMessage(state.messages, message) }));
+      });
+    }
+  },
 
-    addMessage: (chatRoomId: string, message: Message) => {
-        set((state) => ({
-            messages: { ...state.messages, [chatRoomId]: [...(state.messages[chatRoomId] || []), message] },
-        }));
-    },
+  closeChat: () => {
+    connection?.close();
+    connection = null;
+    connectedMatchId = null;
+  },
+
+  sendMessage: async (matchId: string, body: string) => {
+    // WS khula hai to usi se bhejo (echo se message list me aayega),
+    // warna REST — dono hi DB me save karte hain.
+    if (connectedMatchId === matchId && connection?.send(body)) {
+      return;
+    }
+    const message = await chatApi.send(matchId, body);
+    set(state => ({ messages: appendMessage(state.messages, message) }));
+  },
 }));
