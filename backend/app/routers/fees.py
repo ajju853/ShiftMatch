@@ -1,0 +1,26 @@
+from fastapi import APIRouter, Depends
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..deps import require_role
+from ..models import Fee, FeeStatus, Role, User
+from ..schemas import FeeOut, FeesSummaryOut
+
+router = APIRouter(prefix="/employer", tags=["fees"])
+
+
+@router.get("/fees", response_model=FeesSummaryOut)
+def my_fees(employer: User = Depends(require_role(Role.employer)), db: Session = Depends(get_db)):
+    fees = db.scalars(
+        select(Fee).where(Fee.employer_id == employer.id).order_by(Fee.created_at.desc())
+    ).all()
+    owed = db.scalar(select(func.coalesce(func.sum(Fee.amount_inr), 0)).where(
+        Fee.employer_id == employer.id, Fee.status == FeeStatus.owed)) or 0
+    paid = db.scalar(select(func.coalesce(func.sum(Fee.amount_inr), 0)).where(
+        Fee.employer_id == employer.id, Fee.status == FeeStatus.paid)) or 0
+    return FeesSummaryOut(
+        total_owed_inr=int(owed), total_paid_inr=int(paid),
+        fees=[FeeOut(id=f.id, match_id=f.match_id, shift_id=f.shift_id, worker_id=f.worker_id,
+                     amount_inr=f.amount_inr, status=f.status.value, created_at=f.created_at) for f in fees],
+    )
