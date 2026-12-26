@@ -63,7 +63,7 @@ def my_disputes(response: Response,
     total = db.scalar(select(func.count(Dispute.id))
                       .where(Dispute.reporter_id == user.id)) or 0
     rows = db.scalars(select(Dispute).where(Dispute.reporter_id == user.id)
-                      .order_by(Dispute.created_at.desc())
+                      .order_by(Dispute.created_at.desc(), Dispute.id.desc())
                       .limit(limit).offset(offset)).all()
     response.headers["X-Total-Count"] = str(total)
     return [to_dispute_out(d) for d in rows]

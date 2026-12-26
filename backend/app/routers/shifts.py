@@ -11,16 +11,18 @@ from ..errors import (CANCELLATION_REASON_REQUIRED, PAY_DECREASE_NOT_ALLOWED,
 from ..geo import distance_to_area_km
 from ..locking import booking_serialized
 from ..safety import blocked_counterpart_ids, is_blocked_pair
-from ..models import (CancellationReason, Match, MatchStatus, Role, Shift,
-                      ShiftCategory, ShiftStatus, Swipe, SwipeAction, User)
+from ..models import (CancellationReason, Match, MatchStatus, Notification,
+                      Role, Shift, ShiftCategory, ShiftStatus, Swipe,
+                      SwipeAction, User, WorkerAvailability)
 from ..schemas import (CancelIn, CandidateOut, ShiftCreate, ShiftOut, ShiftPatch,
                        SwipeIn, SwipeOut)
 from ..notify import create_notification
 from ..ratelimit import check_rate_limit
 from ..services import (compatibility_score, is_late_cancellation,
-                        record_cancellation, renumber_standby, slots_filled,
-                        slots_filled_map, to_shift_out, to_shift_outs,
-                        to_worker_public_out, user_stats, user_stats_map)
+                        record_cancellation, renumber_standby, score_breakdown,
+                        slots_filled, slots_filled_map, to_shift_out,
+                        to_shift_outs, to_worker_public_out, user_stats,
+                        user_stats_map)
 from ..timeutil import (is_shift_over, now_ist, now_utc, shift_end_ist,
                         shift_start_ist, today_ist)
 
@@ -103,16 +105,26 @@ def worker_feed(
     # Aaj ki jo shift IST me khatm ho chuki, woh feed me nahi (GAP-001)
     shifts = [sh for sh in db.scalars(stmt).all() if not is_shift_over(sh)]
     rate = user_stats(db, worker)["show_up_rate"]  # once, not per shift (G11)
-    scored = [(compatibility_score(db, worker, s, lat, lng,
-                                    show_up_rate=rate, _stats_known=True), s)
-              for s in shifts]
-    scored.sort(key=lambda pair: pair[0], reverse=True)
+    # BH-40: availability windows ek baar load (per-shift query nahi).
+    windows = db.scalars(select(WorkerAvailability).where(
+        WorkerAvailability.worker_id == worker.id)).all()
+    scored = []
+    for s in shifts:
+        score, breakdown = score_breakdown(
+            db, worker, s, lat, lng, show_up_rate=rate, _stats_known=True,
+            availability_windows=windows)
+        scored.append((score, breakdown, s))
+    # BH-39/44: offset pagination tabhi sahi hai jab order total/stable ho.
+    # Score tie par pehle jaldi wali shift, phir created_at, phir id.
+    scored.sort(key=lambda t: (-t[0], t[2].date, t[2].start_time,
+                               t[2].created_at, t[2].id))
     response.headers["X-Total-Count"] = str(len(scored))
     page = scored[offset:offset + limit]
-    filled = slots_filled_map(db, [s.id for _, s in page])
-    return [to_shift_out(db, s, score=score, filled=filled[s.id],
+    filled = slots_filled_map(db, [s.id for _, _, s in page])
+    return [to_shift_out(db, s, score=score, score_breakdown=breakdown,
+                         filled=filled[s.id],
                          distance_km=distance_to_area_km(lat, lng, s.area))
-            for score, s in page]
+            for score, breakdown, s in page]
 
 
 @router.get("/mine", response_model=list[ShiftOut])
@@ -125,7 +137,8 @@ def my_shifts(response: Response,
                       .where(Shift.employer_id == employer.id)) or 0
     shifts = db.scalars(
         select(Shift).options(joinedload(Shift.employer))
-        .where(Shift.employer_id == employer.id).order_by(Shift.date.desc())
+        .where(Shift.employer_id == employer.id)
+        .order_by(Shift.date.desc(), Shift.created_at.desc(), Shift.id.desc())
         .limit(limit).offset(offset)
     ).all()
     response.headers["X-Total-Count"] = str(total)
@@ -146,7 +159,12 @@ def get_shift(shift_id: str, user: User = Depends(get_current_user),
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Shift not found")
     # Exact coords sirf owner/admin ko; worker ko area-level (Phase 9).
     # Accepted worker ko exact location MatchOut.shift se milta hai.
-    return to_shift_out(db, shift,
+    # Worker ko score + explanation bhi (core audit: detail screen yahi
+    # endpoint padhti hai; pehle score hamesha null aata tha).
+    score = breakdown = None
+    if user.role == Role.worker:
+        score, breakdown = score_breakdown(db, user, shift)
+    return to_shift_out(db, shift, score=score, score_breakdown=breakdown,
                         exact_location=user.id == shift.employer_id
                         or user.role == Role.admin)
 
@@ -450,12 +468,24 @@ def swipe(shift_id: str, body: SwipeIn, worker: User = Depends(require_role(Role
                 renumber_standby(db, shift.id)
     if is_new_candidate and match is not None:
         db.flush()
-        create_notification(
-            db, shift.employer_id, "new_candidate",
-            "Naya candidate mila",
-            f"{worker.name or 'Ek worker'} ne '{shift.title}' ke liye apply kiya.",
-            {"match_id": match.id, "shift_id": shift.id, "worker_id": worker.id},
-        )
+        # BH-42: reject/withdraw -> re-like cycle employer ko har baar
+        # notify karta tha (spam). 24h me ek hi new_candidate notification
+        # per match; application phir bhi reopen hoti hai aur candidates
+        # list me dikhti hai.
+        from datetime import timedelta as _td
+        recent = db.scalar(select(Notification.id).where(
+            Notification.user_id == shift.employer_id,
+            Notification.type == "new_candidate",
+            Notification.data["match_id"].as_string() == match.id,
+            Notification.created_at >= now_utc() - _td(hours=24)))
+        if recent is None:
+            create_notification(
+                db, shift.employer_id, "new_candidate",
+                "Naya candidate mila",
+                f"{worker.name or 'Ek worker'} ne '{shift.title}' ke liye apply kiya.",
+                {"match_id": match.id, "shift_id": shift.id,
+                 "worker_id": worker.id},
+            )
     db.commit()
     if match is not None:
         db.refresh(match)
@@ -485,8 +515,10 @@ def candidates(shift_id: str, response: Response,
     blocked = blocked_counterpart_ids(db, employer.id)
     if blocked:
         matches = [m for m in matches if m.worker_id not in blocked]
-    # Ranking: super_like pehle, phir score zyada wala pehle
-    matches.sort(key=lambda m: (m.super_like, m.score), reverse=True)
+    # Ranking: super_like pehle, phir score; tie par pehle apply karne
+    # wala pehle, phir id (BH-44: pagination stable rahe).
+    matches.sort(key=lambda m: (not m.super_like, -m.score,
+                                m.created_at, m.id))
     response.headers["X-Total-Count"] = str(len(matches))
     page = matches[offset:offset + limit]
     stats = user_stats_map(db, [m.worker_id for m in page])

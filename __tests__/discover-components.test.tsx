@@ -144,6 +144,7 @@ const shift: Shift = {
   cancellation_reason: null,
   late_cancellation: false,
   score: 87,
+  score_breakdown: [],
   distance_km: 3.2,
   created_at: '2026-12-26T00:00:00Z',
 };

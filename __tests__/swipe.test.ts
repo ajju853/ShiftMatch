@@ -6,6 +6,8 @@ import {
   decideSwipe,
   dragProgress,
   keyboardAction,
+  mergeFeedPage,
+  shouldLoadMore,
   planUndo,
   rotationDeg,
   stackTransform,
@@ -136,5 +138,21 @@ describe('keyboardAction', () => {
     expect(keyboardAction('Enter')).toBe('detail');
     expect(keyboardAction('ArrowDown')).toBeNull();
     expect(keyboardAction('x')).toBeNull();
+  });
+});
+
+describe('BH-39 feed pagination helpers', () => {
+  it('mergeFeedPage dedupes by id and preserves order', () => {
+    const a = [{ id: '1' }, { id: '2' }];
+    const page = [{ id: '2' }, { id: '3' }, { id: '4' }];
+    expect(mergeFeedPage(a, page).map(s => s.id)).toEqual(['1', '2', '3', '4']);
+    expect(mergeFeedPage(a, [])).toEqual(a);
+  });
+
+  it('shouldLoadMore fires near deck end only while pages remain', () => {
+    expect(shouldLoadMore(0, 50, 120)).toBe(false);
+    expect(shouldLoadMore(45, 50, 120)).toBe(true);
+    expect(shouldLoadMore(49, 50, 50)).toBe(false);
+    expect(shouldLoadMore(0, 0, 0)).toBe(false);
   });
 });

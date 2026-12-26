@@ -161,7 +161,7 @@ def list_users(response: Response, role: Role | None = None, search: str | None 
                               User.phone.ilike(like, escape="\\"),
                               User.business_name.ilike(like, escape="\\")))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    users = db.scalars(stmt.order_by(User.created_at.desc()).limit(limit).offset(offset)).all()
+    users = db.scalars(stmt.order_by(User.created_at.desc(), User.id.desc()).limit(limit).offset(offset)).all()
     response.headers["X-Total-Count"] = str(total)
     stats = user_stats_map(db, [u.id for u in users])  # bulk, no N+1 (G11)
     return [AdminUserOut(**to_user_out(db, u, stats=stats[u.id]).model_dump(),
@@ -243,7 +243,7 @@ def list_shifts(response: Response,
         stmt = stmt.where(Shift.status == status_filter)
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     shifts = db.scalars(stmt.options(joinedload(Shift.employer))
-                        .order_by(Shift.created_at.desc())
+                        .order_by(Shift.created_at.desc(), Shift.id.desc())
                         .limit(limit).offset(offset)).all()
     response.headers["X-Total-Count"] = str(total)
     return to_shift_outs(db, shifts, exact_location=True)
@@ -353,7 +353,7 @@ def list_disputes(response: Response,
     if status_filter:
         stmt = stmt.where(Dispute.status == status_filter)
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    rows = db.scalars(stmt.order_by(Dispute.created_at.desc())
+    rows = db.scalars(stmt.order_by(Dispute.created_at.desc(), Dispute.id.desc())
                       .limit(limit).offset(offset)).all()
     response.headers["X-Total-Count"] = str(total)
     return [to_dispute_out(d) for d in rows]
@@ -390,6 +390,11 @@ def resolve_dispute(dispute_id: str, body: DisputeResolveIn,
             and match.status in (MatchStatus.attended, MatchStatus.no_show):
         if body.corrected_attendance and match.status == MatchStatus.no_show:
             match.status = MatchStatus.attended
+            if match.contest_deadline_at is None and match.attendance_at is not None:
+                from datetime import timedelta as _td
+                from ..platform_config import attendance_contest_hours as _ch
+                from ..timeutil import as_utc as _as_utc
+                match.contest_deadline_at = _as_utc(match.attendance_at) + _td(hours=_ch(db))
             if fee is None:
                 fee = Fee(match_id=match.id, shift_id=match.shift_id,
                           employer_id=match.employer_id, worker_id=match.worker_id,
@@ -449,7 +454,7 @@ def list_fees(response: Response,
     if status_filter:
         stmt = stmt.where(Fee.status == status_filter)
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    rows = db.scalars(stmt.order_by(Fee.created_at.desc())
+    rows = db.scalars(stmt.order_by(Fee.created_at.desc(), Fee.id.desc())
                       .limit(limit).offset(offset)).all()
     response.headers["X-Total-Count"] = str(total)
     return [FeeOut(id=f.id, match_id=f.match_id, shift_id=f.shift_id,
@@ -500,7 +505,7 @@ def audit_logs(response: Response, limit: int = Query(default=100, ge=1, le=500)
                offset: int = Query(default=0, ge=0, le=1_000_000),
                admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     total = db.scalar(select(func.count(AuditLog.id))) or 0
-    rows = db.scalars(select(AuditLog).order_by(AuditLog.created_at.desc())
+    rows = db.scalars(select(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
                       .limit(limit).offset(offset)).all()
     response.headers["X-Total-Count"] = str(total)
     return [AuditLogOut(id=r.id, admin_id=r.admin_id, action=r.action,
@@ -519,7 +524,7 @@ def list_invoices(response: Response,
     if status_filter:
         stmt = stmt.where(Invoice.status == status_filter)
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    rows = db.scalars(stmt.order_by(Invoice.created_at.desc())
+    rows = db.scalars(stmt.order_by(Invoice.created_at.desc(), Invoice.id.desc())
                       .limit(limit).offset(offset)).all()
     response.headers["X-Total-Count"] = str(total)
     return invoices_to_out(db, rows)
@@ -561,7 +566,7 @@ def process_refund(invoice_id: str, admin: User = Depends(require_admin),
                             f"Cannot process refund in state {invoice.status.value}")
     payment = db.scalar(select(Payment).where(
         Payment.invoice_id == invoice.id, Payment.status == PaymentStatus.paid)
-        .order_by(Payment.created_at.desc()))
+        .order_by(Payment.created_at.desc(), Payment.id.desc()))
     # BH-24: refund the payable total (fee + GST), not just taxable amount.
     from ..services import invoice_payable_inr
     refund_amount = invoice_payable_inr(invoice)
@@ -602,7 +607,7 @@ def list_reports(response: Response,
     if status_filter:
         stmt = stmt.where(UserReport.status == status_filter)
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    rows = db.scalars(stmt.order_by(UserReport.created_at.desc())
+    rows = db.scalars(stmt.order_by(UserReport.created_at.desc(), UserReport.id.desc())
                       .limit(limit).offset(offset)).all()
     response.headers["X-Total-Count"] = str(total)
     return [report_to_out(r) for r in rows]
@@ -764,7 +769,7 @@ def fraud_risk_queue(response: Response,
             add(phone_to_user[phone], "otp_abuse",
                 f"{count} OTP requests in 24h", int(count), 20)
 
-    ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)[:limit]
+    ranked = sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]  # BH-44 tiebreak
     response.headers["X-Total-Count"] = str(len(scores))
     out = []
     for uid, score in ranked:

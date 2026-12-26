@@ -6,7 +6,17 @@ from .config import get_settings
 settings = get_settings()
 
 _connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
-engine = create_engine(settings.database_url, connect_args=_connect_args, pool_pre_ping=True)
+# Phase 13: SQLAlchemy's default QueuePool (5 + 10 overflow, 30s timeout)
+# is smaller than Starlette's 40-thread sync-endpoint threadpool, and a
+# session holds its connection for the whole request. Under load the pool
+# -- not the DB -- became the bottleneck: "QueuePool limit of size 5
+# overflow 10 reached, connection timed out, timeout 30.00" 500s at
+# concurrency >= ~25 (docs/performance/LOAD_TEST_REPORT.md). Size the pool
+# to the threadpool; fail in 10s instead of hanging 30s. Multi-instance
+# Postgres deployments should front this with PgBouncer and shrink these.
+engine = create_engine(
+    settings.database_url, connect_args=_connect_args, pool_pre_ping=True,
+    pool_size=20, max_overflow=20, pool_timeout=10)
 
 if settings.database_url.startswith("sqlite"):
     @event.listens_for(engine, "connect")

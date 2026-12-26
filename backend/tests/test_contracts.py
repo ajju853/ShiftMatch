@@ -45,6 +45,7 @@ SHIFT = {"id": "str", "employer_id": "str", "employer_business_name": "str?",
          "required_skills": "list", "language": "str?", "status": "str",
          "timezone": "str", "cancellation_reason": "str?",
          "late_cancellation": "bool", "score": "float?",
+         "score_breakdown": "list",
          "distance_km": "float?", "created_at": "str"}
 MATCH = {"id": "str", "shift_id": "str", "worker_id": "str", "employer_id": "str",
          "status": "str", "score": "float", "super_like": "bool",

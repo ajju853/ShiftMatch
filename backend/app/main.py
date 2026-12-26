@@ -67,6 +67,59 @@ app.add_middleware(
 MAX_BODY_BYTES = 3 * 1024 * 1024  # photo cap is 2MB; everything else is JSON
 
 
+class BodySizeLimitMiddleware:
+    """BH-43: 3MB body cap Content-Length par hi check hota tha — chunked
+    bodies (koi Content-Length nahi) cap bypass kar deti thi. Ye pure-ASGI
+    guard body ko cap tak buffer karke count karta hai; cap cross hote hi
+    handler chalaye bina 413. Buffering bounded hai (cap + ek chunk), aur
+    handlers pehle bhi body buffer karte the (JSON/photo bounded reads).
+    WebSocket/lifespan scopes untouched."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        messages = []
+        total = 0
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                messages.append(message)
+                break
+            if message["type"] != "http.request":
+                messages.append(message)
+                continue
+            total += len(message.get("body", b""))
+            if total > MAX_BODY_BYTES:
+                response = JSONResponse(status_code=413, content=error_body(
+                    "VALIDATION_ERROR", "Request body too large"))
+                await response(scope, receive, send)
+                return
+            messages.append(message)
+            if not message.get("more_body", False):
+                break
+
+        replay = iter(messages)
+
+        async def replay_receive():
+            try:
+                return next(replay)
+            except StopIteration:
+                # Body pura replay ho gaya. Aage ki receive() calls asal
+                # disconnect ka wait hain (FileResponse/StreamingResponse
+                # inhe poll karte hain) — synthetic disconnect bhejne se
+                # photo download beech me abort ho jaata tha (core audit).
+                return await receive()
+
+        await self.app(scope, replay_receive, send)
+
+
+app.add_middleware(BodySizeLimitMiddleware)
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     # SEC-02/11: reject oversized bodies before handlers buffer them.

@@ -87,7 +87,7 @@ def verify_otp(body: OtpVerify, request: Request, db: Session = Depends(get_db))
     now = datetime.now(timezone.utc)
     otp = db.scalar(
         select(OtpCode).where(OtpCode.phone == body.phone, OtpCode.consumed.is_(False))
-        .order_by(OtpCode.created_at.desc())
+        .order_by(OtpCode.created_at.desc(), OtpCode.id.desc())
     )
     if otp is None or _aware(otp.expires_at) < now:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "OTP expired or not requested")

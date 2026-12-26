@@ -248,6 +248,9 @@ class Match(Base):
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     late_cancellation: Mapped[bool] = mapped_column(Boolean, default=False)
     attendance_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # BH-41: contest deadline snapshot at attendance-marking time; later
+    # platform-config changes must not move an existing deadline.
+    contest_deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Worker check-in/out (Phase 9). Coarse location (~111m) sirf consent par.
     checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     checked_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

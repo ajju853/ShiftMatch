@@ -70,7 +70,7 @@ def my_matches(response: Response,
         select(Match)
         .options(joinedload(Match.shift).joinedload(Shift.employer),
                  joinedload(Match.worker), joinedload(Match.employer))
-        .where(column == user.id).order_by(Match.created_at.desc())
+        .where(column == user.id).order_by(Match.created_at.desc(), Match.id.desc())
         .limit(limit).offset(offset)).all()
     response.headers["X-Total-Count"] = str(total)
     filled = slots_filled_map(db, [m.shift_id for m in matches])
@@ -265,6 +265,11 @@ def attendance(match_id: str, body: AttendanceIn,
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             "Attendance can be marked only after the shift starts (Asia/Kolkata)")
     match.attendance_at = datetime.now(timezone.utc)
+    # BH-41: freeze the contest deadline now; config changes later must
+    # not move it for already-marked attendance.
+    from datetime import timedelta as _td
+    match.contest_deadline_at = match.attendance_at + _td(
+        hours=config_contest_hours(db))
     if body.attended:
         match.status = MatchStatus.attended
         if db.scalar(select(Fee).where(Fee.match_id == match.id)) is None:

@@ -64,7 +64,8 @@ def get_availability(worker: User = Depends(require_role(Role.worker)),
                      db: Session = Depends(get_db)):
     rows = db.scalars(select(WorkerAvailability).where(
         WorkerAvailability.worker_id == worker.id)
-        .order_by(WorkerAvailability.weekday, WorkerAvailability.date)).all()
+        .order_by(WorkerAvailability.weekday, WorkerAvailability.date,
+                          WorkerAvailability.start_time, WorkerAvailability.id)).all()
     return [AvailabilityWindow(weekday=r.weekday, date=r.date,
                                start_time=r.start_time, end_time=r.end_time) for r in rows]
 
@@ -181,7 +182,7 @@ def export_me(user: User = Depends(get_current_user_allow_suspended),
             {"id": m.id, "match_id": m.match_id, "sender_id": m.sender_id,
              "body": m.body, "created_at": m.created_at.isoformat()}
             for m in (rows(select(Message).where(Message.match_id.in_(match_ids))
-                           .order_by(Message.created_at)) if match_ids else [])],
+                           .order_by(Message.created_at, Message.id)) if match_ids else [])],
         "notifications": [
             {"type": n.type, "title": n.title, "body": n.body,
              "created_at": n.created_at.isoformat()}

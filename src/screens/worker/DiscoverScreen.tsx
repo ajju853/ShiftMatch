@@ -7,7 +7,12 @@ import { ShiftCard } from '../../components/domain/cards';
 import { MatchCelebration } from '../../components/domain/MatchCelebration';
 import { SafetyActions, SafetyTarget } from '../../components/domain/SafetyActions';
 import { SwipeDeck, SwipeDeckHandle } from '../../components/swipe/SwipeDeck';
-import { keyboardAction, planUndo } from '../../components/swipe/swipeLogic';
+import {
+  keyboardAction,
+  mergeFeedPage,
+  planUndo,
+  shouldLoadMore,
+} from '../../components/swipe/swipeLogic';
 import { Button, IconButton } from '../../components/ui/Button';
 import { Banner, CardSkeletonList, EmptyState, ErrorState, Skeleton, useToast } from '../../components/ui/Feedback';
 import { Screen } from '../../components/ui/Screen';
@@ -24,6 +29,8 @@ import { createShadow } from '../../utils/platform';
 import { CATEGORY_LABEL } from '../../utils/status';
 
 type SortKey = 'score' | 'pay' | 'date';
+
+const FEED_PAGE_SIZE = 50;
 type ViewMode = 'swipe' | 'list';
 
 interface LastSwipe {
@@ -58,6 +65,7 @@ export default function DiscoverScreen({ navigation, params }: ScreenProps) {
   const [total, setTotal] = useState(0);
   const [index, setIndex] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const [appliedIds, setAppliedIds] = useState<Record<string, string>>({});
@@ -77,7 +85,8 @@ export default function DiscoverScreen({ navigation, params }: ScreenProps) {
         area: area.trim() || undefined,
         lat: coords?.lat,
         lng: coords?.lng,
-        limit: 50,
+        limit: FEED_PAGE_SIZE,
+        offset: 0,
       });
       if (loadId.current === id) {
         setShifts(page.items);
@@ -99,6 +108,37 @@ export default function DiscoverScreen({ navigation, params }: ScreenProps) {
   useEffect(() => {
     load();
   }, [load]);
+
+  // BH-39: feed 50 par rukti thi — shifts beyond 50 unreachable thi.
+  // Offset pagination: deck ke aakhri cards par auto-load, list view me
+  // button. Offset = kitni shifts fetch ho chuki (swiped cards bhi loaded
+  // list me rehti hain, isliye offset stable hai; dedupe mergeFeedPage me).
+  const hasMore = shifts.length < total;
+  const loadMore = useCallback(async () => {
+    if (loading || loadingMore || shifts.length >= total) {
+      return;
+    }
+    const id = loadId.current;
+    setLoadingMore(true);
+    try {
+      const page = await shiftsApi.feed({
+        category: category ?? undefined,
+        area: area.trim() || undefined,
+        lat: coords?.lat,
+        lng: coords?.lng,
+        limit: FEED_PAGE_SIZE,
+        offset: shifts.length,
+      });
+      if (loadId.current === id) {
+        setShifts(prev => mergeFeedPage(prev, page.items));
+        setTotal(page.total);
+      }
+    } catch (e) {
+      toast(apiErrorMessage(e), 'error');
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loading, loadingMore, shifts.length, total, category, area, coords, toast]);
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -256,6 +296,18 @@ export default function DiscoverScreen({ navigation, params }: ScreenProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [view, flingTop, undo, current, navigation]);
 
+  // Deck khatm hone se pehle next page (search ke time nahi — search sirf
+  // loaded cards par hai, list view ka load-more button wahan kaam aayega).
+  useEffect(() => {
+    if (
+      view === 'swipe' &&
+      search.trim() === '' &&
+      shouldLoadMore(index, shifts.length, total)
+    ) {
+      loadMore();
+    }
+  }, [view, search, index, shifts.length, total, loadMore]);
+
   const requestNearMe = () => {
     if (coords) {
       setCoords(null);
@@ -334,7 +386,7 @@ export default function DiscoverScreen({ navigation, params }: ScreenProps) {
       {view === 'swipe' && visible.length > 0 && current ? (
         <View style={styles.countPill} accessibilityLabel={`Shift ${index + 1} of ${visible.length}`}>
           <Text style={styles.countPillText}>
-            {index + 1} / {visible.length}
+            {index + 1} / {search.trim() === '' ? total : visible.length}
           </Text>
         </View>
       ) : null}
@@ -492,6 +544,20 @@ export default function DiscoverScreen({ navigation, params }: ScreenProps) {
             />
           </View>
         ))}
+        {hasMore ? (
+          <Button
+            label={
+              loadingMore
+                ? 'Load ho raha hai…'
+                : `Aur shifts load karo (${shifts.length}/${total})`
+            }
+            variant="secondary"
+            icon="chevron-down"
+            loading={loadingMore}
+            disabled={loadingMore}
+            onPress={loadMore}
+          />
+        ) : null}
       </View>
     );
   } else if (!current) {
@@ -499,10 +565,14 @@ export default function DiscoverScreen({ navigation, params }: ScreenProps) {
       <View style={styles.deckWrap}>
         <EmptyState
           icon="checkmark-circle-outline"
-          title="Sab shifts dekh li!"
-          message="Is filter ki saari shifts ho gayi. Nayi shifts aati rehti hain — refresh karo, filter badlo, ya Applications me apni requests dekho."
-          actionLabel="Refresh karo"
-          onAction={load}
+          title={hasMore ? 'Aur shifts bhi hain!' : 'Sab shifts dekh li!'}
+          message={
+            hasMore
+              ? `${total - shifts.length} aur shifts is filter me hain — load karke deck me lao.`
+              : 'Is filter ki saari shifts ho gayi. Nayi shifts aati rehti hain — refresh karo, filter badlo, ya Applications me apni requests dekho.'
+          }
+          actionLabel={hasMore ? 'Aur shifts load karo' : 'Refresh karo'}
+          onAction={hasMore ? loadMore : load}
           secondaryActionLabel="Applications dekho"
           onSecondaryAction={() => navigation.navigate('Applications')}
         />

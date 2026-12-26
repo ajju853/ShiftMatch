@@ -219,6 +219,17 @@ class CancelIn(StrictModel):
     _blank_note = field_validator("note", mode="before")(_blank_to_none)
 
 
+class ScoreComponentOut(BaseModel):
+    """Match-score explanation (core audit): ek component = kitne points,
+    max kitne, aur worker ko dikhane layak wajah. Components ka sum score
+    ke barabar hota hai (rounding ±0.1)."""
+    key: str        # skills | area | pay | language | reliability | availability
+    label: str
+    points: float
+    max_points: float
+    detail: str
+
+
 class ShiftOut(BaseModel):
     id: str
     employer_id: str
@@ -245,7 +256,9 @@ class ShiftOut(BaseModel):
     timezone: str = "Asia/Kolkata"  # date/start_time/end_time IST wall-clock (GAP-001)
     cancellation_reason: CancellationReason | None = None
     late_cancellation: bool = False
-    score: float | None = None  # worker feed me compatibility score (0-100)
+    score: float | None = None  # worker feed/detail me compatibility score (0-100)
+    # Score ki wajah (sirf worker ko, jab score hai); warna khaali list.
+    score_breakdown: list[ScoreComponentOut] = []
     # Area-centroid distance (Phase 9); sirf worker lat/lng diye jaayein tab.
     # Exact venue coords pre-match null rehte hain (lat/lng fields).
     distance_km: float | None = None

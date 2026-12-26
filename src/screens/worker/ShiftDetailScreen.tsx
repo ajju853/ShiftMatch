@@ -150,6 +150,32 @@ export default function ShiftDetailScreen({ navigation, params }: ScreenProps) {
         {shift.language ? fact('chatbubbles-outline', 'Language', shift.language) : null}
       </Card>
 
+      {shift.score != null && shift.score_breakdown.length > 0 ? (
+        <>
+          <SectionHeader title={`Match score ${Math.round(shift.score)}% — kyun?`} />
+          <Card style={styles.breakdownCard}>
+            {shift.score_breakdown.map(component => (
+              <View
+                key={component.key}
+                style={styles.breakdownRow}
+                accessibilityLabel={`${component.label}: ${component.points} of ${component.max_points}. ${component.detail}`}>
+                <View style={styles.breakdownText}>
+                  <Text style={styles.breakdownLabel}>{component.label}</Text>
+                  <Text style={styles.breakdownDetail}>{component.detail}</Text>
+                </View>
+                <Text style={styles.breakdownPoints}>
+                  {Math.round(component.points)}/{component.max_points}
+                </Text>
+              </View>
+            ))}
+            <Text style={styles.breakdownNote}>
+              Score sirf ranking ke liye hai — booking employer ke accept aur
+              tumhare reconfirm ke baad hi pakki hoti hai.
+            </Text>
+          </Card>
+        </>
+      ) : null}
+
       {shift.description ? (
         <>
           <SectionHeader title="About this shift" />
@@ -298,6 +324,24 @@ const styles = StyleSheet.create({
   },
   factValue: { ...typography.body, fontSize: 15, color: colors.textPrimary },
   description: { ...typography.body, fontSize: 15, color: colors.textPrimary },
+  breakdownCard: { gap: spacing[2] },
+  breakdownRow: {
+    flexDirection: 'row',
+    gap: spacing[3],
+    alignItems: 'flex-start',
+    paddingVertical: spacing[1],
+  },
+  breakdownText: { flex: 1, gap: 1 },
+  breakdownLabel: { ...typography.body, fontWeight: '700', color: colors.textPrimary },
+  breakdownDetail: { ...typography.bodySmall, color: colors.textSecondary },
+  breakdownPoints: {
+    ...typography.body,
+    fontWeight: '800',
+    color: colors.primary,
+    minWidth: 44,
+    textAlign: 'right',
+  },
+  breakdownNote: { ...typography.bodySmall, color: colors.textTertiary, marginTop: spacing[1] },
   applyBlock: { marginTop: spacing[6], gap: spacing[3] },
   applyRow: { flexDirection: 'row', gap: spacing[3] },
   flex: { flex: 1 },

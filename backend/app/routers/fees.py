@@ -20,7 +20,7 @@ def my_fees(response: Response,
     response.headers["X-Total-Count"] = str(total)
     fees = db.scalars(
         select(Fee).where(Fee.employer_id == employer.id)
-        .order_by(Fee.created_at.desc()).limit(limit).offset(offset)
+        .order_by(Fee.created_at.desc(), Fee.id.desc()).limit(limit).offset(offset)
     ).all()
     owed = db.scalar(select(func.coalesce(func.sum(Fee.amount_inr), 0)).where(
         Fee.employer_id == employer.id, Fee.status == FeeStatus.owed)) or 0

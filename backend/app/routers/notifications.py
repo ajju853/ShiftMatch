@@ -30,7 +30,7 @@ def list_notifications(response: Response,
     total = db.scalar(select(func.count(Notification.id))
                       .where(Notification.user_id == user.id)) or 0
     rows = db.scalars(select(Notification).where(Notification.user_id == user.id)
-                      .order_by(Notification.created_at.desc())
+                      .order_by(Notification.created_at.desc(), Notification.id.desc())
                       .limit(limit).offset(offset)).all()
     response.headers["X-Total-Count"] = str(total)
     return [_to_out(n) for n in rows]

@@ -7,8 +7,9 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .models import (AuditLog, Fee, FeeStatus, Invoice, InvoiceStatus, Match,
-                     MatchStatus, Message, Rating, Shift, ShiftStatus, User)
-from .schemas import MatchOut, ShiftOut, UserOut, WorkerPublicOut
+                     MatchStatus, Message, Rating, Shift, ShiftStatus, User,
+                     WorkerAvailability)
+from .schemas import MatchOut, ScoreComponentOut, ShiftOut, UserOut, WorkerPublicOut
 from .timeutil import (as_utc, hours_until_start, is_shift_over, now_ist,
                        now_utc, shift_start_of, today_ist)
 
@@ -120,7 +121,8 @@ def slots_filled(db: Session, shift_id: str) -> int:
 
 def to_shift_out(db: Session, shift: Shift, score: float | None = None,
                  filled: int | None = None, exact_location: bool = False,
-                 distance_km: float | None = None) -> ShiftOut:
+                 distance_km: float | None = None,
+                 score_breakdown: list | None = None) -> ShiftOut:
     """Shift DTO. Exact lat/lng sirf exact_location=True par (owner/admin/
     accepted worker); pre-match worker ko area/city + area-centroid
     distance_km milta hai, venue coords nahi (Phase 9 privacy)."""
@@ -141,7 +143,8 @@ def to_shift_out(db: Session, shift: Shift, score: float | None = None,
         required_skills=shift.required_skills or [], language=shift.language,
         status=shift.status, cancellation_reason=shift.cancellation_reason,
         late_cancellation=bool(shift.late_cancellation),
-        score=score, distance_km=distance_km, created_at=shift.created_at,
+        score=score, score_breakdown=score_breakdown or [],
+        distance_km=distance_km, created_at=shift.created_at,
     )
 
 
@@ -163,49 +166,120 @@ def _distance_km(lat1, lng1, lat2, lng2) -> float:
     return haversine_km(lat1, lng1, lat2, lng2)
 
 
-def compatibility_score(db: Session, worker: User, shift: Shift, worker_lat=None, worker_lng=None,
-                        show_up_rate: float | None = None, _stats_known: bool = False) -> float:
-    """0-100 score. Formula:
-    - Skills overlap: 35 pts (required skills me se kitni worker ke paas hain;
-      koi required skill nahi to neutral 25)
+def _availability_points(windows, shift: Shift) -> tuple[float, str]:
+    """BH-40: worker availability scoring me (10 pts).
+
+    - Availability set hi nahi: neutral 5 (naya worker punish nahi hota).
+    - Window shift ko poora cover kare (weekday ya specific date): 10.
+    - Window us din hai par sirf partial overlap: 5.
+    - Windows hain par us din koi nahi / overlap nahi: 0 — shift feed se
+      HATTI nahi hai, sirf neeche rank hoti hai (worker khud decide kare).
+    """
+    if not windows:
+        return 5.0, "Availability set nahi hai — profile me set karo to match aur sahi hoga"
+    same_day = [w for w in windows
+                if w.date == shift.date
+                or (w.date is None and w.weekday == shift.date.weekday())]
+    for w in same_day:
+        if w.start_time <= shift.start_time and w.end_time >= shift.end_time:
+            return 10.0, "Tumhari availability is shift ke time ko cover karti hai"
+    for w in same_day:
+        if w.start_time < shift.end_time and shift.start_time < w.end_time:
+            return 5.0, "Tumhari availability is shift se aadhi milti hai"
+    return 0.0, "Is din/time par tumhari availability nahi hai"
+
+
+def score_breakdown(db: Session, worker: User, shift: Shift, worker_lat=None,
+                    worker_lng=None, show_up_rate: float | None = None,
+                    _stats_known: bool = False,
+                    availability_windows=None) -> tuple[float, list[ScoreComponentOut]]:
+    """0-100 compatibility score + worker-facing explanation.
+
+    Formula (core audit: availability add hua, total 100 hi raha):
+    - Skills overlap: 30 pts (koi required skill nahi to neutral 21)
     - Area/distance: 25 pts (same area = 25; lat/lng hai to distance par;
       alag area bina coords ke = 8)
-    - Pay: 20 pts (pay >= worker ki expected rate = 20, kam hai to usi ratio me;
-      expected rate set nahi to neutral 12)
-    - Language: 10 pts (shift ki language worker ko aati hai = 10;
-      shift me language nahi di to 6; mismatch = 0)
-    - Reliability: 10 pts (show-up rate x 10; naya worker, history nahi = 7)
+    - Pay: 15 pts (pay >= expected rate = 15, kam hai to usi ratio me;
+      expected rate set nahi to neutral 9)
+    - Language: 10 pts (match = 10; shift me language nahi to 6; mismatch 0)
+    - Reliability: 10 pts (show-up rate x 10; naya worker = 7)
+    - Availability: 10 pts (BH-40; cover = 10, partial/neutral = 5, nahi = 0)
     """
-    score = 0.0
+    parts: list[ScoreComponentOut] = []
+
+    def add(key, label, points, max_points, detail):
+        parts.append(ScoreComponentOut(
+            key=key, label=label, points=round(float(points), 1),
+            max_points=float(max_points), detail=detail))
 
     required = _norm(shift.required_skills)
+    have = _norm(worker.skills)
     if required:
-        score += 35 * len(required & _norm(worker.skills)) / len(required)
+        matched = required & have
+        add("skills", "Skills", 30 * len(matched) / len(required), 30,
+            f"{len(matched)}/{len(required)} required skills tumhare paas hain"
+            + (f" ({', '.join(sorted(matched))})" if matched else ""))
     else:
-        score += 25
+        add("skills", "Skills", 21, 30, "Is shift me koi specific skill nahi maangi")
 
     if worker.area and shift.area and worker.area.strip().lower() == shift.area.strip().lower():
-        score += 25
+        add("area", "Area", 25, 25, f"Tumhare hi area ({shift.area}) me hai")
     elif None not in (worker_lat, worker_lng, shift.lat, shift.lng):
         d = _distance_km(worker_lat, worker_lng, shift.lat, shift.lng)
-        score += 25 if d <= 2 else 20 if d <= 5 else 12 if d <= 10 else 6 if d <= 20 else 0
+        pts = 25 if d <= 2 else 20 if d <= 5 else 12 if d <= 10 else 6 if d <= 20 else 0
+        add("area", "Area", pts, 25, f"Approx {d:.0f} km door hai ({shift.area})")
     else:
-        score += 8
+        add("area", "Area", 8, 25,
+            f"Doosra area hai ({shift.area}); distance on karo to sahi andaza milega")
 
     if worker.expected_day_rate_inr:
-        score += 20 if shift.pay_inr >= worker.expected_day_rate_inr else 20 * shift.pay_inr / worker.expected_day_rate_inr
+        if shift.pay_inr >= worker.expected_day_rate_inr:
+            add("pay", "Pay", 15, 15,
+                f"Pay Rs {shift.pay_inr} tumhari expected rate "
+                f"Rs {worker.expected_day_rate_inr} se zyada/barabar hai")
+        else:
+            add("pay", "Pay", 15 * shift.pay_inr / worker.expected_day_rate_inr, 15,
+                f"Pay Rs {shift.pay_inr} tumhari expected rate "
+                f"Rs {worker.expected_day_rate_inr} se kam hai")
     else:
-        score += 12
+        add("pay", "Pay", 9, 15, "Expected rate set nahi hai — profile me set karo")
 
     if shift.language:
-        score += 10 if shift.language.strip().lower() in _norm(worker.languages) else 0
+        if shift.language.strip().lower() in _norm(worker.languages):
+            add("language", "Language", 10, 10,
+                f"{shift.language} tumhe aati hai")
+        else:
+            add("language", "Language", 0, 10,
+                f"Shift me {shift.language} chahiye, tumhari languages me nahi hai")
     else:
-        score += 6
+        add("language", "Language", 6, 10, "Shift me koi language fix nahi hai")
 
     rate = show_up_rate if _stats_known else user_stats(db, worker)["show_up_rate"]
-    score += 10 * rate if rate is not None else 7
+    if rate is not None:
+        add("reliability", "Show-up record", 10 * rate, 10,
+            f"Tumhara show-up rate {round(rate * 100)}% hai")
+    else:
+        add("reliability", "Show-up record", 7, 10,
+            "Naya worker ho — abhi show-up history nahi hai")
 
-    return round(min(score, 100.0), 1)
+    windows = availability_windows
+    if windows is None:
+        windows = db.scalars(select(WorkerAvailability).where(
+            WorkerAvailability.worker_id == worker.id)).all()
+    pts, detail = _availability_points(windows, shift)
+    add("availability", "Availability", pts, 10, detail)
+
+    total = round(min(sum(c.points for c in parts), 100.0), 1)
+    return total, parts
+
+
+def compatibility_score(db: Session, worker: User, shift: Shift, worker_lat=None, worker_lng=None,
+                        show_up_rate: float | None = None, _stats_known: bool = False,
+                        availability_windows=None) -> float:
+    return score_breakdown(
+        db, worker, shift, worker_lat, worker_lng,
+        show_up_rate=show_up_rate, _stats_known=_stats_known,
+        availability_windows=availability_windows)[0]
 
 
 # ---------------------------------------------------------------- Phase 2
@@ -237,6 +311,12 @@ def attendance_contest_deadline(match: Match, db: Session | None = None):
     if match.status not in (MatchStatus.attended, MatchStatus.no_show) \
             or match.attendance_at is None:
         return None
+    # BH-41: deadline attendance-marking par snapshot hota hai; config
+    # baad me badle to purani attendance ki deadline nahi hilti. Snapshot
+    # nahi hai (purani/seed rows) to config se fallback.
+    snapshot = getattr(match, "contest_deadline_at", None)
+    if snapshot is not None:
+        return as_utc(snapshot)
     hours = settings.attendance_contest_hours
     if db is not None:
         from .platform_config import attendance_contest_hours
@@ -396,7 +476,7 @@ def renumber_standby(db: Session, shift_id: str) -> list[Match]:
     rows = db.scalars(select(Match).where(
         Match.shift_id == shift_id, Match.status == MatchStatus.standby)
         .order_by(Match.standby_position.asc().nulls_last(),
-                  Match.created_at.asc())).all()
+                  Match.created_at.asc(), Match.id.asc())).all()
     for i, row in enumerate(rows, start=1):
         row.standby_position = i
     db.flush()
@@ -556,7 +636,7 @@ def group_loose_fees_into_invoice(db: Session, employer_id: str) -> Invoice | No
         Invoice.employer_id == employer_id,
         Invoice.status == InvoiceStatus.unpaid,
         Invoice.payment_initiated_at.is_(None))
-        .order_by(Invoice.created_at.desc()))
+        .order_by(Invoice.created_at.desc(), Invoice.id.desc()))
     if not loose:
         if invoice is not None:
             # GSTIN baad me add hua ho to unpaid invoice ka breakup refresh

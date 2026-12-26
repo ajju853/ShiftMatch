@@ -119,6 +119,14 @@ export interface ProfilePatch {
   gstin?: string;
 }
 
+export interface ScoreComponent {
+  key: 'skills' | 'area' | 'pay' | 'language' | 'reliability' | 'availability';
+  label: string;
+  points: number;
+  max_points: number;
+  detail: string;
+}
+
 export interface Shift {
   id: string;
   employer_id: string;
@@ -145,8 +153,10 @@ export interface Shift {
   timezone: string;
   cancellation_reason: CancellationReason | null;
   late_cancellation: boolean;
-  /** Worker feed me compatibility score (0-100), warna null. */
+  /** Worker feed/detail me compatibility score (0-100), warna null. */
   score: number | null;
+  /** Score ki wajah per component (core audit); score null ho to khaali. */
+  score_breakdown: ScoreComponent[];
   /** Area-centroid approx distance (Phase 9); sirf worker lat/lng bhejne par,
    *  warna null. Exact venue distance kabhi nahi (privacy). */
   distance_km: number | null;

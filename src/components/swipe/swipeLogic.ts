@@ -140,3 +140,24 @@ export const keyboardAction = (
       return null;
   }
 };
+
+/**
+ * BH-39 feed pagination: merge the next offset page into the loaded deck.
+ * Server order is stable (score, date, created_at, id), but a shift swiped
+ * or posted between pages can shift offsets — dedupe by id so a card never
+ * appears twice in the deck.
+ */
+export const mergeFeedPage = <T extends { id: string }>(
+  existing: T[],
+  page: T[],
+): T[] => {
+  const seen = new Set(existing.map(s => s.id));
+  return [...existing, ...page.filter(s => !seen.has(s.id))];
+};
+
+/** Deck ke aakhri cards par next page pehle se load kar lo (BH-39). */
+export const shouldLoadMore = (
+  index: number,
+  loadedCount: number,
+  total: number,
+): boolean => loadedCount < total && index >= loadedCount - 5;

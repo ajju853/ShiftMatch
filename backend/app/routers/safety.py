@@ -106,7 +106,7 @@ def my_reports(response: Response, user: User = Depends(get_current_user),
         UserReport.reporter_id == user.id)) or 0
     rows = db.scalars(select(UserReport).where(
         UserReport.reporter_id == user.id)
-        .order_by(UserReport.created_at.desc()).limit(limit).offset(offset)).all()
+        .order_by(UserReport.created_at.desc(), UserReport.id.desc()).limit(limit).offset(offset)).all()
     response.headers["X-Total-Count"] = str(total)
     return [report_to_out(r) for r in rows]
 
@@ -160,7 +160,7 @@ def my_blocks(response: Response, user: User = Depends(get_current_user),
     total = db.scalar(select(func.count(UserBlock.id)).where(
         UserBlock.blocker_id == user.id)) or 0
     rows = db.scalars(select(UserBlock).where(UserBlock.blocker_id == user.id)
-                      .order_by(UserBlock.created_at.desc())
+                      .order_by(UserBlock.created_at.desc(), UserBlock.id.desc())
                       .limit(limit).offset(offset)).all()
     response.headers["X-Total-Count"] = str(total)
     return [BlockOut(blocker_id=r.blocker_id, blocked_user_id=r.blocked_id,
@@ -218,7 +218,7 @@ def my_devices(response: Response, user: User = Depends(get_current_user),
     total = db.scalar(select(func.count(DeviceToken.id)).where(
         DeviceToken.user_id == user.id)) or 0
     rows = db.scalars(select(DeviceToken).where(DeviceToken.user_id == user.id)
-                      .order_by(DeviceToken.created_at.desc())
+                      .order_by(DeviceToken.created_at.desc(), DeviceToken.id.desc())
                       .limit(limit).offset(offset)).all()
     response.headers["X-Total-Count"] = str(total)
     return [_device_out(d) for d in rows]

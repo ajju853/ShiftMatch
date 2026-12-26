@@ -76,7 +76,7 @@ def my_invoices(response: Response,
         Invoice.employer_id == employer.id)) or 0
     response.headers["X-Total-Count"] = str(total)
     invoices = db.scalars(select(Invoice).where(Invoice.employer_id == employer.id)
-                          .order_by(Invoice.created_at.desc())
+                          .order_by(Invoice.created_at.desc(), Invoice.id.desc())
                           .limit(limit).offset(offset)).all()
     return invoices_to_out(db, invoices)
 
@@ -90,7 +90,7 @@ def generate_invoices(employer: User = Depends(require_role(Role.employer)),
     group_loose_fees_into_invoice(db, employer.id)
     db.commit()
     invoices = db.scalars(select(Invoice).where(Invoice.employer_id == employer.id)
-                          .order_by(Invoice.created_at.desc())).all()
+                          .order_by(Invoice.created_at.desc(), Invoice.id.desc())).all()
     return invoices_to_out(db, invoices)
 
 
@@ -279,7 +279,7 @@ async def razorpay_webhook(request: Request,
     invoice = db.scalar(select(Invoice).where(Invoice.provider_order_id == order_id)) \
         if order_id else None
     payment = db.scalar(select(Payment).where(
-        Payment.provider_order_id == order_id).order_by(Payment.created_at.desc())) \
+        Payment.provider_order_id == order_id).order_by(Payment.created_at.desc(), Payment.id.desc())) \
         if order_id else None
     if invoice is None and payment is not None:
         invoice = db.get(Invoice, payment.invoice_id)
