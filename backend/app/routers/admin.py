@@ -11,10 +11,13 @@ from ..config import get_settings
 from ..errors import (CANCELLATION_REASON_REQUIRED, FEE_NOT_WAIVABLE,
                       PROVIDER_UNAVAILABLE,
                       VALIDATION_ERROR, ApiException)
-from ..models import (AuditLog, CancellationReason, DeviceToken, Dispute,
+from sqlalchemy import update as sa_update
+
+from ..models import (AuditLog, CancellationReason, DeviceToken,
+                      DeviceTokenHistory, Dispute,
                       DisputeStatus, Fee, FeeStatus, Invoice, InvoiceStatus,
                       Match, MatchStatus, OtpCode, PlatformConfig, ReportStatus,
-                      Role, Shift, ShiftStatus, Swipe, SwipeAction, User,
+                      RefreshToken, Role, Shift, ShiftStatus, Swipe, SwipeAction, User,
                       UserReport)
 from ..platform_config import all_config, fee_per_filled_shift, validate_config_value
 from ..locking import booking_serialized
@@ -144,7 +147,7 @@ def metrics(include_seed: bool = False,
 
 @router.get("/users", response_model=list[AdminUserOut])
 def list_users(response: Response, role: Role | None = None, search: str | None = None,
-               limit: int = Query(default=100, ge=1, le=500),
+               limit: int = Query(default=50, ge=1, le=100),
                offset: int = Query(default=0, ge=0, le=1_000_000),
                admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     stmt = select(User)
@@ -180,7 +183,13 @@ def suspend_user(user_id: str, admin: User = Depends(require_admin),
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Admin accounts cannot be suspended")
     user.is_suspended = True
     user.suspended_at = datetime.now(timezone.utc)
-    write_audit(db, admin, "user.suspend", "user", user.id, {"phone": user.phone})
+    # SEC-03: kill every session permanently; unsuspend must not revive
+    # pre-suspension access/refresh tokens.
+    user.token_version = (user.token_version or 0) + 1
+    db.execute(sa_update(RefreshToken).where(
+        RefreshToken.user_id == user.id).values(revoked=True))
+    write_audit(db, admin, "user.suspend", "user", user.id,
+                {"phone_last4": user.phone[-4:]})
     db.commit()
     db.refresh(user)
     return AdminUserOut(**to_user_out(db, user).model_dump(),
@@ -193,7 +202,7 @@ def unsuspend_user(user_id: str, admin: User = Depends(require_admin),
     user = _get_user(db, user_id)
     user.is_suspended = False
     user.suspended_at = None
-    write_audit(db, admin, "user.unsuspend", "user", user.id, {"phone": user.phone})
+    write_audit(db, admin, "user.unsuspend", "user", user.id, {"phone_last4": user.phone[-4:]})
     db.commit()
     db.refresh(user)
     return AdminUserOut(**to_user_out(db, user).model_dump(),
@@ -249,6 +258,18 @@ def moderate_shift(shift_id: str, body: ModerateShiftIn,
             raise ApiException(422, CANCELLATION_REASON_REQUIRED,
                                "A note (reason) is required when "
                                "cancellation_reason is 'other'")
+    # SEC-07: moderation must not resurrect terminal shifts (cancelled ->
+    # open would re-list a dead shift whose matches are cancelled).
+    if body.action == "hide" and shift.status not in (
+            ShiftStatus.open, ShiftStatus.paused):
+        raise ApiException(status.HTTP_409_CONFLICT, "BOOKING_INVALID_STATE",
+                           f"A {shift.status.value} shift cannot be hidden")
+    if body.action == "unhide" and shift.status != ShiftStatus.hidden:
+        raise ApiException(status.HTTP_409_CONFLICT, "BOOKING_INVALID_STATE",
+                           "Only a hidden shift can be unhidden")
+    if body.action == "cancel" and shift.status == ShiftStatus.cancelled:
+        raise ApiException(status.HTTP_409_CONFLICT, "BOOKING_INVALID_STATE",
+                           "Shift is already cancelled")
     if body.action == "hide":
         shift.status = ShiftStatus.hidden
     elif body.action == "unhide":
@@ -298,7 +319,7 @@ def moderate_shift(shift_id: str, body: ModerateShiftIn,
                                          if body.cancellation_reason else None)})
     db.commit()
     db.refresh(shift)
-    return to_shift_out(db, shift)
+    return to_shift_out(db, shift, exact_location=True)
 
 
 @router.get("/disputes", response_model=list[DisputeOut])
@@ -439,13 +460,13 @@ def waive_fee(fee_id: str, body: FeeWaiveIn,
                 {"reason": body.reason, "amount_inr": fee.amount_inr,
                  "previous_status": previous, "match_id": fee.match_id,
                  "employer_id": fee.employer_id, "worker_id": fee.worker_id})
-    for uid in (fee.employer_id, fee.worker_id):
-        create_notification(
-            db, uid, "fee_waived", "Fee maaf ho gayi",
-            f"Rs {fee.amount_inr} platform fee admin ne maaf kar di. "
-            f"Reason: {body.reason}",
-            {"fee_id": fee.id, "match_id": fee.match_id,
-             "amount_inr": fee.amount_inr}, force=True)
+    # Employer only: workers never see the platform fee (visibility matrix).
+    create_notification(
+        db, fee.employer_id, "fee_waived", "Fee maaf ho gayi",
+        f"Rs {fee.amount_inr} platform fee admin ne maaf kar di. "
+        f"Reason: {body.reason}",
+        {"fee_id": fee.id, "match_id": fee.match_id,
+         "amount_inr": fee.amount_inr}, force=True)
     db.commit()
     db.refresh(fee)
     return FeeOut(id=fee.id, match_id=fee.match_id, shift_id=fee.shift_id,
@@ -484,6 +505,7 @@ def list_invoices(response: Response,
 
 
 @router.post("/invoices/{invoice_id}/refund/approve", response_model=InvoiceOut)
+@booking_serialized
 def approve_refund(invoice_id: str, admin: User = Depends(require_admin),
                    db: Session = Depends(get_db)):
     """Refund state machine: refund_requested -> refund_approved -> (process) refunded."""
@@ -503,6 +525,7 @@ def approve_refund(invoice_id: str, admin: User = Depends(require_admin),
 
 
 @router.post("/invoices/{invoice_id}/refund/process", response_model=InvoiceOut)
+@booking_serialized
 def process_refund(invoice_id: str, admin: User = Depends(require_admin),
                    db: Session = Depends(get_db)):
     """Approved refund ko sandbox provider se process karo -> refunded, fees wapas owed."""
@@ -559,6 +582,7 @@ def list_reports(response: Response,
 
 
 @router.post("/reports/{report_id}/resolve", response_model=ReportOut)
+@booking_serialized
 def resolve_report(report_id: str, body: ReportResolveIn,
                    admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     from .safety import report_to_out
@@ -568,6 +592,9 @@ def resolve_report(report_id: str, body: ReportResolveIn,
     if body.status == ReportStatus.open:
         raise ApiException(422, VALIDATION_ERROR,
                            "Resolution status must be reviewed, dismissed or actioned")
+    if report.status != ReportStatus.open:
+        raise ApiException(status.HTTP_409_CONFLICT, "BOOKING_INVALID_STATE",
+                           "Report is already closed")
     report.status = body.status
     report.resolution = body.resolution or None
     report.resolved_by = admin.id
@@ -641,8 +668,11 @@ def fraud_risk_queue(response: Response,
     token_users: dict[str, set[str]] = defaultdict(set)
     device_count: Counter = Counter()
     for user_id, token in db.execute(select(DeviceToken.user_id, DeviceToken.token)):
-        token_users[token].add(user_id)
         device_count[user_id] += 1
+    # Shared-device signal from hashed history (live rows transfer, SEC-09)
+    for user_id, token_hash in db.execute(select(
+            DeviceTokenHistory.user_id, DeviceTokenHistory.token_hash)):
+        token_users[token_hash].add(user_id)
     shared_count: Counter = Counter()
     for users in token_users.values():
         if len(users) >= 2:

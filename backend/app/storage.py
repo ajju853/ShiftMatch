@@ -58,8 +58,11 @@ def _strip_jpeg(data: bytes) -> bytes:
         if data[i] != 0xFF:
             break
         marker = data[i + 1]
-        if marker == 0xDA:  # SOS: rest is scan data, copy verbatim
-            out += data[i:]
+        if marker == 0xDA:  # SOS: scan data until EOI; drop any trailing
+            # payload appended after FFD9 (polyglot / stored-XSS carrier).
+            scan = data[i:]
+            eoi = scan.find(b"\xff\xd9", 2)
+            out += scan[:eoi + 2] if eoi != -1 else scan
             return bytes(out)
         if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
             out += data[i:i + 2]
@@ -94,7 +97,8 @@ def _strip_png(data: bytes) -> bytes:
 
 
 def _strip_webp(data: bytes) -> bytes:
-    drop = {b"EXIF", b"XMP "}
+    # Allowlist image chunks only; EXIF/XMP/ICCP/unknown chunks dropped.
+    keep = {b"VP8 ", b"VP8L", b"VP8X", b"ALPH", b"ANIM", b"ANMF"}
     chunks = bytearray()
     i = 12
     while i + 8 <= len(data):
@@ -103,7 +107,7 @@ def _strip_webp(data: bytes) -> bytes:
         end = i + 8 + length + (length % 2)
         if end > len(data):
             break
-        if ctype not in drop:
+        if ctype in keep:
             chunks += data[i:end]
         i = end
     riff_size = 4 + len(chunks)

@@ -274,7 +274,9 @@ def test_e2e_admin_suspend_verify_moderate_and_config(client, employer,
                     403, "PERMISSION_DENIED")
     client.post(f"/admin/users/{worker['user']['id']}/unsuspend",
                 headers=admin["headers"])
-    assert client.get("/me", headers=worker["headers"]).status_code == 200
+    # Phase 12 SEC-03: pre-suspension token stays revoked after unsuspend
+    assert client.get("/me", headers=worker["headers"]).status_code == 401
+    worker = login(client, worker["user"]["phone"], "worker")
     # Config: fee change applies to next attendance; out-of-range refused
     r = client.put("/admin/config/fee_per_filled_shift_inr",
                    headers=admin["headers"], json={"value": 249})

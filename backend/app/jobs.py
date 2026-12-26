@@ -21,11 +21,34 @@ from .services import expire_stale_matches, send_reconfirm_reminders
 logger = logging.getLogger("shiftmatch.jobs")
 
 
+def purge_expired_auth_rows(db: Session) -> dict:
+    """Retention (SEC-14): OTP rows (phone PII) die 7 days after expiry;
+    revoked/expired refresh + denylist rows die 30 days after expiry."""
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import delete
+
+    from .models import OtpCode, RefreshToken, RevokedAccessToken
+
+    now = datetime.now(timezone.utc)
+    otp = db.execute(delete(OtpCode).where(
+        OtpCode.expires_at < now - timedelta(days=7))).rowcount or 0
+    refresh = db.execute(delete(RefreshToken).where(
+        RefreshToken.expires_at < now - timedelta(days=30))).rowcount or 0
+    denied = db.execute(delete(RevokedAccessToken).where(
+        RevokedAccessToken.expires_at < now)).rowcount or 0
+    db.commit()
+    return {"otp_purged": otp, "refresh_purged": refresh,
+            "denylist_purged": denied}
+
+
 def run_jobs(db: Session) -> dict:
     """Saare periodic jobs ek baar chalao. Counts return karo (testable)."""
     expired = expire_stale_matches(db)
     reminders = send_reconfirm_reminders(db)
-    result = {"expired_matches": expired, "reconfirm_reminders": reminders}
+    purged = purge_expired_auth_rows(db)
+    result = {"expired_matches": expired, "reconfirm_reminders": reminders,
+              **purged}
     logger.info("jobs done: %s", result)
     return result
 

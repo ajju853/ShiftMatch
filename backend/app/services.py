@@ -29,7 +29,7 @@ def send_otp_sms(phone: str, code: str) -> bool:
     except Exception:
         import logging
         logging.getLogger("shiftmatch.sms").exception(
-            "SMS provider crashed for %s", phone)
+            "SMS provider crashed for phone ending %s", phone[-4:])
         return False
 
 

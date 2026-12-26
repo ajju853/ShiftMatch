@@ -685,9 +685,10 @@ def test_gap007_jobs_run_and_idempotent(client, employer, worker, capsys,
                         date=str(today_ist() + timedelta(days=1)))
     accept(client, employer, like(client, worker, shift2["id"]))
     result = jobs.run_jobs(db)
-    assert result == {"expired_matches": 1, "reconfirm_reminders": 1}
+    assert result["expired_matches"] == 1 and result["reconfirm_reminders"] == 1
     # Dobara run: kuch nahi (idempotent, missed-run catch-up safe)
-    assert jobs.run_jobs(db) == {"expired_matches": 0, "reconfirm_reminders": 0}
+    again = jobs.run_jobs(db)
+    assert again["expired_matches"] == 0 and again["reconfirm_reminders"] == 0
     db.close()
     # CLI entrypoint: python -m app.jobs (SessionLocal test DB par)
     monkeypatch.setattr(jobs, "SessionLocal", TestingSession)

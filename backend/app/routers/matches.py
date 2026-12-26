@@ -113,11 +113,11 @@ def accept(match_id: str, employer: User = Depends(require_role(Role.employer)),
         db.scalar(select(Shift).where(Shift.id == match.shift_id).with_for_update())
         conflict = worker_conflict(db, match.worker_id, match.shift, exclude_match_id=match.id)
         if conflict is not None:
+            # Generic message: the other booking's title/schedule is the
+            # worker's private data, not this employer's (SEC-08).
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
-                "Worker already confirmed on an overlapping shift "
-                f"('{conflict.shift.title}' on {conflict.shift.date} "
-                f"{conflict.shift.start_time}-{conflict.shift.end_time})",
+                "Worker already confirmed on an overlapping shift",
             )
         filled = db.scalar(select(func.count(Match.id)).where(
             Match.shift_id == match.shift_id, Match.status.in_(ACTIVE))) or 0

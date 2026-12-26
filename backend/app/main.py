@@ -46,14 +46,52 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+# SEC-02: interactive docs/OpenAPI only in dev; prod must not publish the
+# full API map. Bearer-token auth (no cookies) => CORS credentials off,
+# explicit methods/headers, and CSRF is not applicable (no ambient auth).
 app = FastAPI(title="ShiftMatch API", version="1.0.0", lifespan=lifespan,
+              docs_url="/docs" if settings.is_dev else None,
+              redoc_url="/redoc" if settings.is_dev else None,
+              openapi_url="/openapi.json" if settings.is_dev else None,
               description="Tinder-style gig shift matching. Worker free, employer per filled shift fee deta hai.")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
-    allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
+    allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+    expose_headers=["X-Total-Count"],
 )
+
+MAX_BODY_BYTES = 3 * 1024 * 1024  # photo cap is 2MB; everything else is JSON
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    # SEC-02/11: reject oversized bodies before handlers buffer them.
+    length = request.headers.get("content-length")
+    if length is not None:
+        try:
+            if int(length) > MAX_BODY_BYTES:
+                return JSONResponse(status_code=413, content=error_body(
+                    "VALIDATION_ERROR", "Request body too large"))
+        except ValueError:
+            return JSONResponse(status_code=400, content=error_body(
+                "VALIDATION_ERROR", "Invalid Content-Length"))
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-site"
+    if not request.url.path.startswith(("/docs", "/redoc", "/openapi")):
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+        # API responses carry PII; never let a shared cache store them.
+        response.headers.setdefault("Cache-Control", "no-store")
+    if not settings.is_dev:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return response
 
 
 @app.middleware("http")
@@ -96,7 +134,7 @@ async def unhandled_exception_handler(_request: Request, exc: Exception):
 
 @app.get("/health", response_model=HealthOut, tags=["meta"])
 def health():
-    return {"status": "ok", "env": settings.env}
+    return {"status": "ok", "env": settings.env if settings.is_dev else "prod"}
 
 
 app.include_router(auth.router)

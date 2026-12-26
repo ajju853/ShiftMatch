@@ -113,6 +113,12 @@ class User(Base):
     # auto-ban nahi (v1 policy).
     cancellation_count: Mapped[int] = mapped_column(Integer, default=0)
     late_cancellation_count: Mapped[int] = mapped_column(Integer, default=0)
+    # SEC-03: bumped on suspend/delete so every outstanding access token
+    # dies permanently (unsuspend must not revive old sessions).
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # DPDP consent record: notice version accepted at first OTP login.
+    consent_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -137,6 +143,15 @@ class RefreshToken(Base):
     jti_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class RevokedAccessToken(Base):
+    """Logout denylist for access-token jtis (SEC-03). Rows purged at expiry."""
+    __tablename__ = "revoked_access_tokens"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    jti_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -503,8 +518,8 @@ class UserBlock(Base):
 
 
 class DeviceToken(Base):
-    """Push device token (Phase 9). Same token multiple users par ho sakta
-    hai (shared device = fraud signal); row per (user, token)."""
+    """Push device token. One live owner per token (SEC-09 transfer);
+    shared-device history kept hashed in DeviceTokenHistory."""
     __tablename__ = "device_tokens"
     __table_args__ = (UniqueConstraint("user_id", "token"),)
 
@@ -514,6 +529,20 @@ class DeviceToken(Base):
     platform: Mapped[str] = mapped_column(String(20), default="android")
     failure_count: Mapped[int] = mapped_column(Integer, default=0)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class DeviceTokenHistory(Base):
+    """SEC-09: hashed record that a device token was seen on an account.
+    Live token rows transfer to the newest account (privacy), while this
+    hash-only history preserves the shared-device fraud signal."""
+    __tablename__ = "device_token_history"
+    __table_args__ = (UniqueConstraint("token_hash", "user_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    token_hash: Mapped[str] = mapped_column(String(64), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 

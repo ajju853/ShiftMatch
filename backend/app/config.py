@@ -1,7 +1,7 @@
 """App settings. Sab kuch environment variables se aata hai, code me koi secret nahi."""
 from functools import lru_cache
 
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -71,6 +71,39 @@ class Settings(BaseSettings):
         if not 149 <= v <= 249:
             raise ValueError("FEE_PER_FILLED_SHIFT_INR must be between 149 and 249")
         return v
+
+    @model_validator(mode="after")
+    def _fail_closed_in_prod(self):
+        """SEC-01: production must never boot on dev defaults. A known JWT
+        secret = forgeable admin tokens; a known webhook secret = forgeable
+        payment webhooks; CORS * + dev SMS leak OTPs. Fail closed instead."""
+        if self.env not in ("dev", "prod"):
+            raise ValueError("ENV must be 'dev' or 'prod'")
+        if self.jwt_algorithm != "HS256":
+            raise ValueError("JWT_ALGORITHM must be HS256 (pinned; no alg confusion)")
+        if not 5 <= self.access_token_minutes <= 60:
+            raise ValueError("ACCESS_TOKEN_MINUTES must be 5-60")
+        if not 1 <= self.refresh_token_days <= 90:
+            raise ValueError("REFRESH_TOKEN_DAYS must be 1-90")
+        if not 1 <= self.otp_ttl_minutes <= 10 or not 1 <= self.otp_max_attempts <= 5:
+            raise ValueError("OTP TTL/attempts out of safe range")
+        if self.env == "prod":
+            problems = []
+            if len(self.jwt_secret) < 32 or self.jwt_secret.startswith("dev-only"):
+                problems.append("JWT_SECRET must be a random value of 32+ chars")
+            if self.cors_origins.strip() == "*" or "*" in self.cors_origins:
+                problems.append("CORS_ORIGINS must list explicit origins, not *")
+            if self.sms_provider == "dev" or not (self.msg91_auth_key or self.msg91_api_key):
+                problems.append("MSG91 must be configured (dev SMS logs OTPs)")
+            if len(self.razorpay_webhook_secret) < 16 or "sandbox" in self.razorpay_webhook_secret:
+                problems.append("RAZORPAY_WEBHOOK_SECRET must be a real random secret")
+            if self.payment_provider == "razorpay" and "sandbox" in self.razorpay_key_secret:
+                problems.append("RAZORPAY_KEY_SECRET must be real when provider=razorpay")
+            if self.storage_provider == "s3" and not (self.s3_bucket and self.s3_access_key_id and self.s3_secret_access_key):
+                problems.append("S3 storage selected but not fully configured")
+            if problems:
+                raise ValueError("Refusing to start in prod: " + "; ".join(problems))
+        return self
 
     @property
     def is_dev(self) -> bool:

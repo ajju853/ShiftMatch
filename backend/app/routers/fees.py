@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -11,9 +11,16 @@ router = APIRouter(prefix="/employer", tags=["fees"])
 
 
 @router.get("/fees", response_model=FeesSummaryOut)
-def my_fees(employer: User = Depends(require_role(Role.employer)), db: Session = Depends(get_db)):
+def my_fees(response: Response,
+            limit: int = Query(default=100, ge=1, le=500),
+            offset: int = Query(default=0, ge=0, le=1_000_000),
+            employer: User = Depends(require_role(Role.employer)), db: Session = Depends(get_db)):
+    total = db.scalar(select(func.count(Fee.id)).where(
+        Fee.employer_id == employer.id)) or 0
+    response.headers["X-Total-Count"] = str(total)
     fees = db.scalars(
-        select(Fee).where(Fee.employer_id == employer.id).order_by(Fee.created_at.desc())
+        select(Fee).where(Fee.employer_id == employer.id)
+        .order_by(Fee.created_at.desc()).limit(limit).offset(offset)
     ).all()
     owed = db.scalar(select(func.coalesce(func.sum(Fee.amount_inr), 0)).where(
         Fee.employer_id == employer.id, Fee.status == FeeStatus.owed)) or 0

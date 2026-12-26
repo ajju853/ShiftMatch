@@ -97,9 +97,12 @@ def test_admin_users_filter_search_verify_suspend(client, employer, worker):
     r = client.post("/auth/otp/verify", json={
         "phone": worker["user"]["phone"], "code": otp, "role": "worker"})
     assert r.status_code == 403
-    # Unsuspend -> wapas chalega
+    # Unsuspend -> purana token wapas NAHI chalega (Phase 12 SEC-03:
+    # suspension revokes all sessions permanently); fresh login chalega.
     client.post(f"/admin/users/{wid}/unsuspend", headers=admin["headers"])
-    assert client.get("/me", headers=worker["headers"]).status_code == 200
+    assert client.get("/me", headers=worker["headers"]).status_code == 401
+    fresh = login(client, worker["user"]["phone"], "worker")
+    assert client.get("/me", headers=fresh["headers"]).status_code == 200
     # Audit log me teeno actions hain
     actions = [a["action"] for a in
                client.get("/admin/audit-logs", headers=admin["headers"]).json()]

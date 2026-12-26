@@ -39,12 +39,11 @@ class FCMStubAdapter:
     name = "fcm_stub"
 
     def send_to_token(self, token: str, title: str, body: str, data: dict) -> bool:
-        logger.info("PUSH(stub) token=%s... title=%r", token[:8], title)
+        logger.info("PUSH(stub) dispatched")  # SEC-08: no token/content in logs
         return True
 
     def send(self, user_id: str, title: str, body: str, data: dict) -> bool:
-        logger.info("PUSH(stub) user=%s title=%r body=%r data=%s",
-                    user_id, title, body, data)
+        logger.info("PUSH(stub) dispatched")
         return True
 
 
@@ -83,12 +82,11 @@ class FCMAdapter:
             result = resp.json() if resp.content else {}
             # Legacy FCM: HTTP 200 with failure count for bad tokens.
             if isinstance(result, dict) and result.get("failure"):
-                logger.warning("FCM reported failure for token %s...: %s",
-                               token[:8], result)
+                logger.warning("FCM reported failure (details withheld)")
                 return False
             return True
         except Exception:
-            logger.exception("FCM send failed for token %s...", token[:8])
+            logger.exception("FCM send failed")
             return False
 
     def send(self, user_id: str, title: str, body: str, data: dict) -> bool:

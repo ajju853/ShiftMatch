@@ -4,7 +4,7 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: shiftmatch
-      POSTGRES_PASSWORD: shiftmatch-dev-only
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: shiftmatch
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -14,10 +14,13 @@ services:
     build: .
     environment:
       ENV: prod
-      DATABASE_URL: postgresql+psycopg://shiftmatch:shiftmatch-dev-only@db:5432/shiftmatch
-      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
-      MSG91_API_KEY: ${MSG91_API_KEY:-}
+      DATABASE_URL: postgresql+psycopg://shiftmatch:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/shiftmatch
+      JWT_SECRET: ${JWT_SECRET:?set a random 32+ char JWT_SECRET}
+      MSG91_AUTH_KEY: ${MSG91_AUTH_KEY:?set MSG91_AUTH_KEY}
       MSG91_TEMPLATE_ID: ${MSG91_TEMPLATE_ID:-}
+      SMS_PROVIDER: msg91
+      CORS_ORIGINS: ${CORS_ORIGINS:?set explicit CORS_ORIGINS}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:?set RAZORPAY_WEBHOOK_SECRET}
       FEE_PER_FILLED_SHIFT_INR: ${FEE_PER_FILLED_SHIFT_INR:-199}
     ports:
       - "8000:8000"

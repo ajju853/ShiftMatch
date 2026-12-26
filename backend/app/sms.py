@@ -36,7 +36,7 @@ class DevSmsAdapter:
     name = "dev"
 
     def send_otp(self, phone: str, code: str) -> bool:
-        logger.warning("SMS(dev) OTP for %s is %s (dev only, not sent)", phone, code)
+        logger.warning("SMS(dev) OTP for phone ending %s is %s (dev only, not sent)", phone[-4:], code)
         return False
 
 
@@ -70,7 +70,7 @@ class Msg91Adapter:
             resp.raise_for_status()
             return True
         except Exception:
-            logger.exception("MSG91 OTP send failed for %s", phone)
+            logger.exception("MSG91 OTP send failed for phone ending %s", phone[-4:])
             return False
 
 

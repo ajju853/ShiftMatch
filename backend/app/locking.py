@@ -19,6 +19,22 @@ from functools import wraps
 
 booking_lock = threading.RLock()
 
+# SEC-04: OTP issue/verify + refresh rotation are check-then-act; parallel
+# requests could replay one OTP / one refresh token many times and bypass
+# attempt counters. Serialise auth mutations in-process (same single-
+# process honesty note as booking_lock; DB constraints remain the
+# multi-process backstop for refresh jti uniqueness).
+auth_lock = threading.RLock()
+
+
+def auth_serialized(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        with auth_lock:
+            return fn(*args, **kwargs)
+
+    return wrapper
+
 
 def booking_serialized(fn):
     """Decorator: run a sync endpoint under booking_lock.

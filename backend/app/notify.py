@@ -17,6 +17,21 @@ from .push import get_push_provider
 
 logger = logging.getLogger("shiftmatch.notify")
 
+# SEC-08: notification.data is echoed to clients and pushed to FCM; only
+# ids/status/codes/amounts may ride along -- never free text (cancel
+# notes, dispute resolutions), phone numbers or chat content.
+DATA_ALLOWLIST = {
+    "match_id", "shift_id", "worker_id", "dispute_id", "fee_id",
+    "invoice_id", "event_id", "reason", "cancelled_by", "status",
+    "amount_inr", "expected_paise", "received_amount", "received_currency",
+    "late_cancellation", "attended", "contest_deadline", "checked_in_at",
+    "checked_out_at", "changed_fields", "fee_outcome",
+}
+
+
+def sanitize_data(data: dict | None) -> dict:
+    return {k: v for k, v in (data or {}).items() if k in DATA_ALLOWLIST}
+
 # notification type -> preference field
 PREF_FOR_TYPE = {
     "new_candidate": "new_candidate",
@@ -69,9 +84,11 @@ def _dispatch_push(db: Session, notif: Notification, user_id: str,
     for device in devices:
         try:
             ok = provider.send_to_token(device.token, title, body, data)
-        except Exception as exc:  # provider bug bhi notification nahi rokega
+        except Exception:  # provider bug bhi notification nahi rokega
             ok = False
-            errors.append(f"{type(exc).__name__}: {exc}")
+            # Generic only: exception text can carry provider internals /
+            # tokens and push_error is returned to the user (SEC-08).
+            errors.append("push provider error")
             logger.exception("push dispatch failed user=%s", user_id)
         if ok:
             sent += 1
@@ -102,13 +119,14 @@ def create_notification(db: Session, user_id: str, type_: str, title: str,
     pref_field = PREF_FOR_TYPE.get(type_)
     if not force and pref_field and not getattr(prefs, pref_field, True):
         return None
+    data = sanitize_data(data)
     notif = Notification(user_id=user_id, type=type_, title=title, body=body,
-                         data=data or {})
+                         data=data)
     db.add(notif)
     db.flush()
     if prefs.push_enabled:
         try:
-            _dispatch_push(db, notif, user_id, title, body, data or {})
+            _dispatch_push(db, notif, user_id, title, body, data)
         except Exception:
             logger.exception("push dispatch crashed for user %s", user_id)
             notif.push_status = "failed"

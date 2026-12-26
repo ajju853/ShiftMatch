@@ -9,7 +9,7 @@ import json
 import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -64,12 +64,20 @@ def invoices_to_out(db: Session, invoices) -> list[InvoiceOut]:
 
 
 @router.get("/employer/invoices", response_model=list[InvoiceOut])
-def my_invoices(employer: User = Depends(require_role(Role.employer)),
+def my_invoices(response: Response,
+                limit: int = Query(default=100, ge=1, le=500),
+                offset: int = Query(default=0, ge=0, le=1_000_000),
+                employer: User = Depends(require_role(Role.employer)),
                 db: Session = Depends(get_db)):
     """Saari invoices list karo. GET KABHI mutate nahi karta (GAP-004):
     grouping fee-creation par hoti hai ya POST .../generate se."""
+    from sqlalchemy import func as _func
+    total = db.scalar(select(_func.count(Invoice.id)).where(
+        Invoice.employer_id == employer.id)) or 0
+    response.headers["X-Total-Count"] = str(total)
     invoices = db.scalars(select(Invoice).where(Invoice.employer_id == employer.id)
-                          .order_by(Invoice.created_at.desc())).all()
+                          .order_by(Invoice.created_at.desc())
+                          .limit(limit).offset(offset)).all()
     return invoices_to_out(db, invoices)
 
 
@@ -198,6 +206,9 @@ async def razorpay_webhook(request: Request,
     Event id header (X-Razorpay-Event-Id) ya payload["id"] se idempotency.
     """
     raw = await request.body()
+    if len(raw) > 256 * 1024:
+        raise ApiException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                           PAYMENT_VERIFICATION_FAILED, "Webhook body too large")
     provider = get_payment_provider()
     if not provider.verify_webhook_signature(raw, x_razorpay_signature):
         raise ApiException(status.HTTP_400_BAD_REQUEST, PAYMENT_VERIFICATION_FAILED,
@@ -206,10 +217,19 @@ async def razorpay_webhook(request: Request,
         payload = json.loads(raw or b"{}")
     except ValueError:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid JSON payload")
+    # SEC-10: signed-but-malformed shapes must 400, never 500.
+    if not isinstance(payload, dict):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid JSON payload")
     event_type = payload.get("event", "")
-    entity = ((payload.get("payload") or {}).get("payment") or {}).get("entity") or {}
+    _p = payload.get("payload")
+    _pay = _p.get("payment") if isinstance(_p, dict) else None
+    entity = _pay.get("entity") if isinstance(_pay, dict) else None
+    if not isinstance(event_type, str) or not isinstance(entity, dict):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid webhook payload shape")
     event_id = x_razorpay_event_id or payload.get("id") or \
         f"{event_type}:{entity.get('id', '')}:{entity.get('order_id', '')}"
+    if not isinstance(event_id, str) or len(event_id) > 200:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid webhook event id")
     if db.scalar(select(WebhookEvent).where(
             WebhookEvent.provider == provider.name, WebhookEvent.event_id == event_id)):
         return {"status": "duplicate_ignored", "event_id": event_id}
@@ -263,6 +283,8 @@ async def razorpay_webhook(request: Request,
     expected_paise = (payment.amount_inr if payment
                       else invoice_payable_inr(invoice)) * 100
     amount = entity.get("amount")
+    if isinstance(amount, bool) or not isinstance(amount, int):
+        amount = None  # falls into quarantine below, never equals expected
     currency = entity.get("currency")
     if amount != expected_paise or currency != (invoice.currency or "INR"):
         event_row.processing_status = "quarantined"

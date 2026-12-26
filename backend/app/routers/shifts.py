@@ -40,6 +40,7 @@ def _get_shift(db: Session, shift_id: str) -> Shift:
 @router.post("", response_model=ShiftOut, status_code=status.HTTP_201_CREATED)
 def create_shift(body: ShiftCreate, employer: User = Depends(require_role(Role.employer)),
                  db: Session = Depends(get_db)):
+    check_rate_limit("shift_create", employer.id)
     # Date IST calendar se (GAP-001): server UTC ho tab bhi "aaj" Pune ka aaj hai
     if body.date < today_ist():
         raise ApiException(status.HTTP_400_BAD_REQUEST, SHIFT_IN_PAST,
@@ -78,7 +79,9 @@ def worker_feed(
     if blocked:
         stmt = stmt.where(Shift.employer_id.not_in(blocked))
     if worker.city:
-        stmt = stmt.where(Shift.city.ilike(worker.city))
+        escaped_city = (worker.city.replace("\\", "\\\\")
+                        .replace("%", "\\%").replace("_", "\\_"))
+        stmt = stmt.where(Shift.city.ilike(escaped_city, escape="\\"))
     if category:
         stmt = stmt.where(Shift.category == category)
     if area:
@@ -138,7 +141,7 @@ def get_shift(shift_id: str, user: User = Depends(get_current_user),
 # Material fields: badle to affected workers ko notification (GAP-002)
 _MATERIAL = {"title", "category", "date", "start_time", "end_time", "city",
              "area", "lat", "lng", "pay_inr", "slots"}
-_SCHEDULE_FIELDS = {"date", "start_time", "end_time", "city", "area"}
+_SCHEDULE_FIELDS = {"date", "start_time", "end_time", "city", "area", "lat", "lng"}
 _NON_NULLABLE = {"title", "category", "date", "start_time", "end_time",
                  "city", "area", "pay_inr", "slots", "required_skills"}
 

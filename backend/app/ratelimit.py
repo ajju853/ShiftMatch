@@ -17,6 +17,14 @@ LIMITS: dict[str, tuple[int, int]] = {
     "chat_send": (60, 60),
     "photo_upload": (20, 3600),
     "report": (20, 3600),
+    # SEC-04/11: per-IP OTP throttles (key = client IP, XFF never trusted),
+    # plus abuse-prone authenticated writes.
+    "otp_request_ip": (60, 600),
+    "otp_verify_ip": (120, 600),
+    "dispute_create": (20, 3600),
+    "shift_create": (60, 3600),
+    "device_register": (30, 3600),
+    "data_export": (5, 3600),
 }
 
 _hits: dict[str, deque] = defaultdict(deque)

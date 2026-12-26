@@ -624,7 +624,9 @@ def test_contract_payments_and_admin(client, employer, worker):
     r = client.get("/admin/invoices?limit=10&offset=0", headers=admin["headers"])
     assert r.headers["x-total-count"] == "1"
     check_list(r.json(), INVOICE)
-    # non-admin denied with code
+    # non-admin denied with code (fresh login: suspension above revoked
+    # the worker's old session permanently, Phase 12 SEC-03)
+    worker = login(client, worker["user"]["phone"], "worker")
     check_error(client.get("/admin/users", headers=worker["headers"]),
                 403, "PERMISSION_DENIED")
 

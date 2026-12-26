@@ -124,8 +124,19 @@ async def chat_ws(websocket: WebSocket, match_id: str, token: str = Query(...),
     if payload is None:
         await websocket.close(code=4401)
         return
-    ws_user = db.get(User, payload["sub"])
-    if ws_user is None or ws_user.deleted_at is not None or ws_user.is_suspended:
+
+    def _ws_user_ok() -> bool:
+        # SEC-06: re-checked on connect AND every frame, so suspension,
+        # deletion, logout (token_version bump) or expiry mid-connection
+        # ends the socket instead of riding the initial handshake.
+        if decode_token(token, "access") is None:
+            return False
+        db.expire_all()
+        u = db.get(User, payload["sub"])
+        return (u is not None and u.deleted_at is None and not u.is_suspended
+                and payload.get("tv", 0) == (u.token_version or 0))
+
+    if not _ws_user_ok():
         await websocket.close(code=4403)
         return
     try:
@@ -138,6 +149,19 @@ async def chat_ws(websocket: WebSocket, match_id: str, token: str = Query(...),
     try:
         while True:
             raw = await websocket.receive_text()
+            if len(raw) > 8192:
+                await websocket.send_text(json.dumps({"error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Frame too large"}}))
+                continue
+            if not _ws_user_ok():
+                await websocket.close(code=4403)
+                return
+            try:
+                _check_chat_access(db, match_id, payload["sub"])
+            except HTTPException:
+                await websocket.close(code=4403)
+                return
             client_msg_id = None
             try:
                 parsed = json.loads(raw)
@@ -165,16 +189,26 @@ async def chat_ws(websocket: WebSocket, match_id: str, token: str = Query(...),
             except ApiException:
                 await websocket.close(code=4429)
                 return
+            if client_msg_id is not None and (
+                    not isinstance(client_msg_id, str) or len(client_msg_id) > 80):
+                await websocket.send_text(json.dumps({"error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "client_msg_id must be a string of at most 80 characters"}}))
+                continue
             if client_msg_id:
                 existing = db.scalar(select(Message).where(
                     Message.match_id == match_id, Message.sender_id == payload["sub"],
-                    Message.client_msg_id == str(client_msg_id)[:80]))
+                    Message.client_msg_id == client_msg_id))
                 if existing is not None:
                     continue  # duplicate, dobara broadcast nahi
             message = Message(match_id=match_id, sender_id=payload["sub"], body=body,
-                              client_msg_id=str(client_msg_id)[:80] if client_msg_id else None)
+                              client_msg_id=client_msg_id or None)
             db.add(message)
-            db.commit()
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                continue  # parallel duplicate won; dedupe, never crash socket
             db.refresh(message)
             outgoing = json.dumps({
                 "id": message.id, "match_id": match_id, "sender_id": message.sender_id,
