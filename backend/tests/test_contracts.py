@@ -363,7 +363,7 @@ def test_contract_health_auth_profile(client):
         {"weekday": 5, "start_time": "09:00:00", "end_time": "18:00:00"}]})
     assert r.status_code == 200 and len(r.json()) == 1
     # photo upload + bad type
-    png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + b"0" * 17 + b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
     r = client.post("/me/photo", headers=headers,
                     files={"file": ("a.png", png, "image/png")})
     assert r.status_code == 200
@@ -653,7 +653,7 @@ def test_rate_limits_swipe_chat_photo(client, employer, worker, monkeypatch):
     check_error(client.post(f"/matches/{match_id}/messages",
                             headers=worker["headers"], json={"body": "spam"}),
                 429, "RATE_LIMIT_EXCEEDED")
-    png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + b"0" * 17 + b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
     assert client.post("/me/photo", headers=worker["headers"],
                        files={"file": ("a.png", png, "image/png")}).status_code == 200
     check_error(client.post("/me/photo", headers=worker["headers"],

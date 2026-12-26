@@ -43,7 +43,12 @@ interface ChatState {
   fetchRooms: () => Promise<void>;
   openChat: (matchId: string) => Promise<void>;
   closeChat: () => void;
-  sendMessage: (matchId: string, body: string, myId: string) => Promise<void>;
+  sendMessage: (
+    matchId: string,
+    body: string,
+    myId: string,
+    existingClientMsgId?: string,
+  ) => Promise<void>;
   retryMessage: (matchId: string, clientMsgId: string, myId: string) => Promise<void>;
 }
 
@@ -110,14 +115,32 @@ export const useChatStore = create<ChatState>((set, get) => ({
   openChat: async (matchId: string) => {
     const history = await chatApi.messages(matchId);
     set(state => ({
-      messages: { ...state.messages, [matchId]: history },
+      // BH-33: merge, don't replace — WS messages that arrived during the
+      // history fetch were being wiped.
+      messages: {
+        ...state.messages,
+        [matchId]: [
+          ...history,
+          ...(state.messages[matchId] || []).filter(
+            m => !history.some(h => h.id === m.id),
+          ),
+        ].sort((a, b) =>
+          a.created_at === b.created_at
+            ? a.id < b.id
+              ? -1
+              : 1
+            : a.created_at < b.created_at
+              ? -1
+              : 1,
+        ),
+      },
       rooms: state.rooms.map(r =>
         r.matchId === matchId ? { ...r, unreadCount: 0 } : r,
       ),
     }));
     // Read receipts: counterpart ke messages read mark karo (best effort).
     chatApi.markRead(matchId).catch(() => undefined);
-    if (connectedMatchId !== matchId) {
+    if (connectedMatchId !== matchId || get().connectionStatus === 'closed') {
       connection?.close();
       connectedMatchId = matchId;
       connection = await connectMatchChat(
@@ -141,8 +164,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({ connectionStatus: 'closed' });
   },
 
-  sendMessage: async (matchId: string, body: string, _myId: string) => {
-    const clientMsgId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  sendMessage: async (matchId, body, _myId, existingClientMsgId) => {
+    // BH-33: retry MUST reuse the original client_msg_id, else a message
+    // that actually reached the server is duplicated on retry.
+    const clientMsgId =
+      existingClientMsgId ??
+      `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     set(state => ({
       pending: {
         ...state.pending,
@@ -166,7 +193,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
               .then(history =>
                 set(state => ({
                   messages: { ...state.messages, [matchId]: history },
-                  pending: dropPending(state.pending, matchId, clientMsgId),
+                  // BH-33: only drop pending if the server actually has it;
+                  // otherwise mark failed (was silently vanishing).
+                  pending: history.some(m => m.client_msg_id === clientMsgId)
+                    ? dropPending(state.pending, matchId, clientMsgId)
+                    : {
+                        ...state.pending,
+                        [matchId]: (state.pending[matchId] || []).map(p =>
+                          p.clientMsgId === clientMsgId
+                            ? { ...p, state: 'failed' as const }
+                            : p,
+                        ),
+                      },
                 })),
               )
               .catch(() => undefined);
@@ -203,6 +241,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
         [matchId]: (state.pending[matchId] || []).filter(p => p.clientMsgId !== clientMsgId),
       },
     }));
-    await get().sendMessage(matchId, item.body, myId);
+    await get().sendMessage(matchId, item.body, myId, clientMsgId);
   },
 }));

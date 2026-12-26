@@ -58,6 +58,11 @@ def create_report(body: ReportIn, user: User = Depends(get_current_user),
         if body.reported_user_id != counterpart:
             raise ApiException(422, VALIDATION_ERROR,
                                "reported_user_id must be the match counterpart")
+    if body.match_id is not None and body.shift_id is not None:
+        m = db.get(Match, body.match_id)
+        if m is not None and m.shift_id != body.shift_id:
+            raise ApiException(422, VALIDATION_ERROR,
+                               "shift_id does not belong to match_id")
     if body.shift_id is not None:
         shift = db.get(Shift, body.shift_id)
         if shift is None:

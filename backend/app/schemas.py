@@ -23,7 +23,7 @@ def _validate_gstin(v):
         raise ValueError("gstin must be a valid 15-character GSTIN")
     return v
 
-PHONE_RE = re.compile(r"^\+91[6-9]\d{9}$")
+PHONE_RE = re.compile(r"^\+91[6-9][0-9]{9}$")  # BH-22: ASCII digits only (\d matches Devanagari digits)
 
 
 class StrictModel(BaseModel):
@@ -48,6 +48,33 @@ def _non_blank(v):
         v = v.strip()
         if not v:
             raise ValueError("must not be blank")
+        # BH-22: control chars / bidi overrides in names & titles end up in
+        # notifications and admin screens (spoofing, broken layout).
+        if any(ord(c) < 32 or ord(c) == 127 or c in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069" for c in v):
+            raise ValueError("must not contain control characters")
+    return v
+
+
+def _clean_str_list(v):
+    """BH-08: trim, drop blanks, dedupe case-insensitively (keep first)."""
+    if v is None:
+        return None
+    out, seen = [], set()
+    for item in v:
+        item = item.strip()
+        if not item or item.lower() in seen:
+            continue
+        if any(ord(c) < 32 for c in item):
+            raise ValueError("must not contain control characters")
+        seen.add(item.lower())
+        out.append(item)
+    return out
+
+
+def _blank_to_none(v):
+    if isinstance(v, str):
+        v = v.strip()
+        return v or None
     return v
 
 
@@ -133,7 +160,9 @@ class ProfilePatch(StrictModel):
     gstin: str | None = Field(default=None, max_length=15)
     _gstin = field_validator("gstin")(_validate_gstin)
     _non_blank = field_validator("name", "city", "area", "business_name",
-                                 mode="before")(_non_blank)
+                                 "business_type", mode="before")(_non_blank)
+    _clean_lists = field_validator("skills", "languages",
+                                   mode="after")(_clean_str_list)
 
 
 class ShiftCreate(StrictModel):
@@ -153,6 +182,8 @@ class ShiftCreate(StrictModel):
     language: str | None = Field(default=None, max_length=40)
     _coords = field_validator("lat", "lng", mode="before")(_reject_str_number)
     _non_blank = field_validator("title", "city", "area", mode="before")(_non_blank)
+    _clean_skills = field_validator("required_skills", mode="after")(_clean_str_list)
+    _blank_opt = field_validator("description", "language", mode="before")(_blank_to_none)
 
 
 class ShiftPatch(StrictModel):
@@ -174,6 +205,10 @@ class ShiftPatch(StrictModel):
     required_skills: SkillList | None = None
     language: str | None = Field(default=None, max_length=40)
     _coords = field_validator("lat", "lng", mode="before")(_reject_str_number)
+    # BH-08: patch had no blank guard — title="   " / city="  " passed.
+    _non_blank = field_validator("title", "city", "area", mode="before")(_non_blank)
+    _clean_skills = field_validator("required_skills", mode="after")(_clean_str_list)
+    _blank_opt = field_validator("description", "language", mode="before")(_blank_to_none)
 
 
 class CancelIn(StrictModel):
@@ -181,6 +216,7 @@ class CancelIn(StrictModel):
     ('other' par note bhi zaroori)."""
     reason: CancellationReason
     note: str | None = Field(default=None, max_length=500)
+    _blank_note = field_validator("note", mode="before")(_blank_to_none)
 
 
 class ShiftOut(BaseModel):
@@ -306,6 +342,8 @@ class MessageIn(StrictModel):
     body: str = Field(min_length=1, max_length=2000)
     _non_blank = field_validator("body", mode="before")(_non_blank)
     client_msg_id: str | None = Field(default=None, max_length=80)
+    # BH-23: "" must not dedupe distinct messages via the unique constraint.
+    _blank_cmid = field_validator("client_msg_id", mode="before")(_blank_to_none)
 
 
 class MessageOut(BaseModel):
@@ -339,6 +377,7 @@ class FeesSummaryOut(BaseModel):
 class RatingIn(StrictModel):
     stars: StrictInt = Field(ge=1, le=5)
     comment: str | None = Field(default=None, max_length=1000)
+    _blank_comment = field_validator("comment", mode="before")(_blank_to_none)
 
 
 class RatingOut(BaseModel):

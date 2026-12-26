@@ -468,7 +468,8 @@ def test_shift_pause_resume(client, employer, worker):
 
 # --------------------------------------------------------------- Check-in/out
 def test_check_in_out_flow(client, employer, worker):
-    shift = make_shift(client, employer, date=str(today_ist()))
+    shift = make_shift(client, employer, date=str(today_ist()),
+                       start_time="00:00:00")
     match_id = swipe(client, worker, shift["id"])["match_id"]
     # pending match cannot check in
     check_error(client.post(f"/matches/{match_id}/check-in",
@@ -524,7 +525,8 @@ def test_check_in_wrong_day_and_no_location(client, employer, worker):
 
 # --------------------------------------------------------------- GST
 def _attended_invoice(client, employer, worker):
-    shift = make_shift(client, employer, date=str(today_ist()))
+    shift = make_shift(client, employer, date=str(today_ist()),
+                       start_time="00:00:00")
     match_id = swipe(client, worker, shift["id"])["match_id"]
     client.post(f"/matches/{match_id}/accept", headers=employer["headers"])
     client.post(f"/matches/{match_id}/attendance", headers=employer["headers"],

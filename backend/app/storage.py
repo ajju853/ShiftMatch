@@ -71,7 +71,9 @@ def _strip_jpeg(data: bytes) -> bytes:
         seg_len = int.from_bytes(data[i + 2:i + 4], "big")
         if seg_len < 2 or i + 2 + seg_len > len(data):
             break
-        if marker != 0xE1:  # not APP1
+        # BH-38: drop ALL APPn except APP0/JFIF and COM comments — APP13/
+        # APP2/COM can carry EXIF, IPTC and free-text payloads too.
+        if marker == 0xE0:
             out += data[i:i + 2 + seg_len]
         i += 2 + seg_len
     out += data[i:]
@@ -118,6 +120,16 @@ def strip_image_metadata(content_type: str, data: bytes) -> bytes:
     """Remove EXIF/XMP/text metadata. Raises ValueError on bad magic."""
     if not validate_image_magic(content_type, data):
         raise ValueError("File content does not match declared image type")
+    # BH-38: magic bytes alone accepted truncated/corrupt images (stored
+    # broken avatars). Require minimal structural completeness.
+    if content_type == "image/png" and (
+            data[12:16] != b"IHDR" or b"IEND" not in data[16:]):
+        raise ValueError("Truncated PNG")
+    if content_type == "image/jpeg" and b"\xff\xda" not in data:
+        raise ValueError("Truncated JPEG (no scan data)")
+    if content_type == "image/webp" and not any(
+            c in data for c in (b"VP8 ", b"VP8L", b"VP8X")):
+        raise ValueError("Truncated WebP")
     if content_type == "image/jpeg":
         return _strip_jpeg(data)
     if content_type == "image/png":

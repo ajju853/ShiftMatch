@@ -181,6 +181,12 @@ def suspend_user(user_id: str, admin: User = Depends(require_admin),
     user = _get_user(db, user_id)
     if user.role == Role.admin:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Admin accounts cannot be suspended")
+    if user.deleted_at is not None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Deleted accounts cannot be suspended")
+    if user.is_suspended:
+        # BH-17: idempotent — re-suspend must not bump token_version again.
+        return AdminUserOut(**to_user_out(db, user).model_dump(),
+                            is_seed=user.is_seed, created_at=user.created_at)
     user.is_suspended = True
     user.suspended_at = datetime.now(timezone.utc)
     # SEC-03: kill every session permanently; unsuspend must not revive
@@ -200,6 +206,8 @@ def suspend_user(user_id: str, admin: User = Depends(require_admin),
 def unsuspend_user(user_id: str, admin: User = Depends(require_admin),
                    db: Session = Depends(get_db)):
     user = _get_user(db, user_id)
+    if user.deleted_at is not None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Deleted accounts cannot be unsuspended")
     user.is_suspended = False
     user.suspended_at = None
     write_audit(db, admin, "user.unsuspend", "user", user.id, {"phone_last4": user.phone[-4:]})
@@ -213,8 +221,8 @@ def unsuspend_user(user_id: str, admin: User = Depends(require_admin),
 def verify_employer(user_id: str, admin: User = Depends(require_admin),
                     db: Session = Depends(get_db)):
     user = _get_user(db, user_id)
-    if user.role != Role.employer:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only employers can be verified")
+    if user.role != Role.employer or user.deleted_at is not None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only active employers can be verified")
     user.is_verified = True
     write_audit(db, admin, "employer.verify", "user", user.id,
                 {"business_name": user.business_name})
@@ -267,6 +275,19 @@ def moderate_shift(shift_id: str, body: ModerateShiftIn,
     if body.action == "unhide" and shift.status != ShiftStatus.hidden:
         raise ApiException(status.HTTP_409_CONFLICT, "BOOKING_INVALID_STATE",
                            "Only a hidden shift can be unhidden")
+    # BH-17: unhiding a past shift resurrects a dead listing; cancelling
+    # after attendance would orphan the fee (employer cancel already guards).
+    from ..timeutil import is_shift_over as _over, today_ist as _today
+    if body.action == "unhide" and (shift.date < _today() or _over(shift)):
+        raise ApiException(status.HTTP_409_CONFLICT, "BOOKING_INVALID_STATE",
+                           "A past shift cannot be unhidden")
+    if body.action == "cancel":
+        attended_ct = _count(db, select(func.count(Match.id)).where(
+            Match.shift_id == shift.id,
+            Match.status.in_([MatchStatus.attended, MatchStatus.no_show])))
+        if attended_ct:
+            raise ApiException(status.HTTP_409_CONFLICT, "BOOKING_INVALID_STATE",
+                               "Attendance already marked; shift cannot be cancelled")
     if body.action == "cancel" and shift.status == ShiftStatus.cancelled:
         raise ApiException(status.HTTP_409_CONFLICT, "BOOKING_INVALID_STATE",
                            "Shift is already cancelled")
@@ -541,10 +562,13 @@ def process_refund(invoice_id: str, admin: User = Depends(require_admin),
     payment = db.scalar(select(Payment).where(
         Payment.invoice_id == invoice.id, Payment.status == PaymentStatus.paid)
         .order_by(Payment.created_at.desc()))
+    # BH-24: refund the payable total (fee + GST), not just taxable amount.
+    from ..services import invoice_payable_inr
+    refund_amount = invoice_payable_inr(invoice)
     try:
         result = get_payment_provider().refund(
             payment.provider_payment_id if payment else None,
-            invoice.amount_inr)
+            refund_amount)
     except Exception:
         # Provider down: invoice stays refund_approved for retry (502).
         raise ApiException(status.HTTP_502_BAD_GATEWAY, PROVIDER_UNAVAILABLE,
@@ -554,10 +578,13 @@ def process_refund(invoice_id: str, admin: User = Depends(require_admin),
         payment.status = PaymentStatus.refunded
         payment.raw = {**(payment.raw or {}), "refund": result}
     for fee in db.scalars(select(FeeModel).where(FeeModel.invoice_id == invoice.id)):
-        fee.status = FeeStatus.owed
-        fee.invoice_id = None
+        # BH-24: only paid fees become owed again; waived/held fees must not
+        # be resurrected into collectible debt by a refund.
+        if fee.status == FeeStatus.paid:
+            fee.status = FeeStatus.owed
+            fee.invoice_id = None
     write_audit(db, admin, "invoice.refund_process", "invoice", invoice.id,
-                {"amount_inr": invoice.amount_inr, "sandbox_refund_id": result["id"]})
+                {"amount_inr": refund_amount, "sandbox_refund_id": result["id"]})
     db.commit()
     db.refresh(invoice)
     return invoice_to_out(db, invoice)

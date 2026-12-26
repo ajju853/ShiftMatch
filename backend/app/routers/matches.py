@@ -119,8 +119,11 @@ def accept(match_id: str, employer: User = Depends(require_role(Role.employer)),
                 status.HTTP_409_CONFLICT,
                 "Worker already confirmed on an overlapping shift",
             )
+        # BH-04: attended workers consumed a slot; excluding them let a
+        # second accept overshoot capacity after early attendance marking.
         filled = db.scalar(select(func.count(Match.id)).where(
-            Match.shift_id == match.shift_id, Match.status.in_(ACTIVE))) or 0
+            Match.shift_id == match.shift_id,
+            Match.status.in_(ACTIVE + [MatchStatus.attended]))) or 0
         if filled < match.shift.slots:
             match.status = MatchStatus.matched
             create_notification(
@@ -255,6 +258,12 @@ def attendance(match_id: str, body: AttendanceIn,
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Cannot mark attendance in state {match.status.value}")
     if match.shift.date > today_ist():  # IST calendar (GAP-001)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Attendance can be marked on or after the shift date (Asia/Kolkata)")
+    # BH-05: same-day attendance before start created a fee for work not yet
+    # done (and freed the slot). Attendance opens at shift start (IST).
+    from ..timeutil import now_ist, shift_start_of
+    if shift_start_of(match.shift) > now_ist():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "Attendance can be marked only after the shift starts (Asia/Kolkata)")
     match.attendance_at = datetime.now(timezone.utc)
     if body.attended:
         match.status = MatchStatus.attended
@@ -319,13 +328,14 @@ def contest_attendance(match_id: str, body: AttendanceContestIn,
             f"Contest window ({config_contest_hours(db)}h after "
             "attendance) has closed",
             details={"contest_deadline": deadline.isoformat() if deadline else None})
-    open_contest = db.scalar(select(Dispute).where(
-        Dispute.match_id == match.id, Dispute.type == "attendance_contest",
-        Dispute.status == DisputeStatus.open))
-    if open_contest is not None:
+    # BH-13: one contest per match, ever. Re-contesting after an admin
+    # decision re-held the fee in an endless loop.
+    prior_contest = db.scalar(select(Dispute).where(
+        Dispute.match_id == match.id, Dispute.type == "attendance_contest"))
+    if prior_contest is not None:
         raise ApiException(status.HTTP_409_CONFLICT, BOOKING_INVALID_STATE,
-                           "An attendance contest is already open for this match",
-                           details={"dispute_id": open_contest.id})
+                           "Attendance for this match was already contested",
+                           details={"dispute_id": prior_contest.id})
     fee = db.scalar(select(Fee).where(Fee.match_id == match.id))
     dispute = Dispute(
         reporter_id=worker.id, type="attendance_contest",
@@ -415,6 +425,13 @@ def check_in(match_id: str, body: CheckInIn,
     if is_shift_over(match.shift):
         raise ApiException(status.HTTP_409_CONFLICT, CHECKIN_INVALID_STATE,
                            "Shift has already ended")
+    # BH-26: check-in at 00:01 for an 18:00 shift is not presence. Window:
+    # 2h before start (IST) until end.
+    from datetime import timedelta as _td
+    from ..timeutil import now_ist, shift_start_of
+    if now_ist() < shift_start_of(match.shift) - _td(hours=2):
+        raise ApiException(status.HTTP_409_CONFLICT, CHECKIN_INVALID_STATE,
+                           "Check-in opens 2 hours before the shift starts")
     match.checked_in_at = datetime.now(timezone.utc)
     match.checkin_location_consent = bool(body.location_consent and body.lat is not None)
     if match.checkin_location_consent:
@@ -512,7 +529,8 @@ def bulk_accept(shift_id: str, body: BulkAcceptIn,
                     details={"match_id": match_id})
             matches.append(match)
         filled = db.scalar(select(func.count(Match.id)).where(
-            Match.shift_id == shift.id, Match.status.in_(ACTIVE))) or 0
+            Match.shift_id == shift.id,
+            Match.status.in_(ACTIVE + [MatchStatus.attended]))) or 0  # BH-04
         if filled + len(matches) > shift.slots:
             raise ApiException(
                 status.HTTP_409_CONFLICT, SHIFT_CAPACITY_FULL,

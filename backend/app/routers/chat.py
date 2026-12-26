@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import get_current_user
-from ..models import Match, MatchStatus, Message, User
+from ..models import Match, MatchStatus, Message, RevokedAccessToken, User
 from ..errors import USER_BLOCKED, ApiException
 from ..safety import is_blocked_pair
 from ..ratelimit import check_rate_limit
@@ -24,6 +24,23 @@ logger = logging.getLogger("shiftmatch.chat")
 
 CHAT_ALLOWED = {MatchStatus.matched, MatchStatus.confirmed, MatchStatus.attended}
 _connections: dict[str, set[WebSocket]] = {}
+_loops: dict[int, object] = {}  # id(websocket) -> event loop (BH-29)
+
+
+def _broadcast_from_rest(match_id: str, payload: dict) -> None:
+    """BH-29: REST send_message never pushed to WS peers — counterpart
+    sitting in chat saw nothing until reopen. Schedule onto each peer's
+    loop from the sync endpoint thread. Best-effort."""
+    import asyncio
+    text = json.dumps(payload)
+    for peer in list(_connections.get(match_id, set())):
+        loop = _loops.get(id(peer))
+        if loop is None:
+            continue
+        try:
+            asyncio.run_coroutine_threadsafe(peer.send_text(text), loop)
+        except Exception:
+            _connections[match_id].discard(peer)
 
 
 def _check_chat_access(db: Session, match_id: str, user_id: str) -> Match:
@@ -56,7 +73,7 @@ def list_messages(match_id: str, response: Response,
                       .where(Message.match_id == match_id)) or 0
     rows = db.scalars(
         select(Message).where(Message.match_id == match_id)
-        .order_by(Message.created_at.asc()).limit(limit).offset(offset)
+        .order_by(Message.created_at.asc(), Message.id.asc()).limit(limit).offset(offset)
     ).all()
     response.headers["X-Total-Count"] = str(total)
     return [_message_out(m) for m in rows]
@@ -90,7 +107,9 @@ def send_message(match_id: str, body: MessageIn, user: User = Depends(get_curren
             raise
         return _message_out(existing)
     db.refresh(message)
-    return _message_out(message)
+    out = _message_out(message)
+    _broadcast_from_rest(match_id, out.model_dump(mode="json"))
+    return out
 
 
 @router.post("/{match_id}/messages/read", response_model=MarkedReadOut)
@@ -132,6 +151,12 @@ async def chat_ws(websocket: WebSocket, match_id: str, token: str = Query(...),
         if decode_token(token, "access") is None:
             return False
         db.expire_all()
+        # BH-03: logout denylists the access jti without bumping tv — WS
+        # must honour the denylist like REST deps do.
+        from ..security import hash_value
+        if db.scalar(select(RevokedAccessToken.id).where(
+                RevokedAccessToken.jti_hash == hash_value(payload["jti"]))):
+            return False
         u = db.get(User, payload["sub"])
         return (u is not None and u.deleted_at is None and not u.is_suspended
                 and payload.get("tv", 0) == (u.token_version or 0))
@@ -145,7 +170,9 @@ async def chat_ws(websocket: WebSocket, match_id: str, token: str = Query(...),
         await websocket.close(code=4403)
         return
     await websocket.accept()
+    import asyncio
     _connections.setdefault(match_id, set()).add(websocket)
+    _loops[id(websocket)] = asyncio.get_running_loop()
     try:
         while True:
             raw = await websocket.receive_text()
@@ -225,13 +252,19 @@ async def chat_ws(websocket: WebSocket, match_id: str, token: str = Query(...),
         pass
     finally:
         _connections.get(match_id, set()).discard(websocket)
+        _loops.pop(id(websocket), None)
+        if not _connections.get(match_id):
+            _connections.pop(match_id, None)
 
 
 @chat_router.get("/unread-count", response_model=UnreadCountOut)
 def total_unread_count(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Saare matches mila kar total unread messages."""
+    # BH-15: only count chats the user can still open; unread in cancelled/
+    # no-show matches was a badge that could never be cleared.
     count = db.scalar(
         select(func.count(Message.id)).join(Match, Message.match_id == Match.id).where(
             (Match.worker_id == user.id) | (Match.employer_id == user.id),
+            Match.status.in_(list(CHAT_ALLOWED)),
             Message.sender_id != user.id, Message.read_at.is_(None))) or 0
     return {"unread_count": int(count)}

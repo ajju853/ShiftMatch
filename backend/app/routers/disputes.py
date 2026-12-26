@@ -31,6 +31,12 @@ def create_dispute(body: DisputeIn, user: User = Depends(get_current_user),
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Match not found")
         if user.id not in (match.worker_id, match.employer_id):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Not your match")
+    if body.match_id and body.shift_id:
+        m = db.get(Match, body.match_id)
+        if m is not None and m.shift_id != body.shift_id:
+            from ..errors import VALIDATION_ERROR, ApiException
+            raise ApiException(422, VALIDATION_ERROR,
+                               "shift_id does not belong to match_id")
     if body.shift_id:
         shift = db.get(Shift, body.shift_id)
         if shift is None:

@@ -66,6 +66,11 @@ LANGUAGES = [["hindi", "marathi"], ["hindi", "english"], ["marathi", "english"],
 def _get_or_create_user(db: Session, phone: str, role: Role, **fields) -> tuple[User, bool]:
     user = db.scalar(select(User).where(User.phone == phone))
     if user is not None:
+        # BH-25: never hijack a real account that happens to use a seed
+        # phone (seed shifts/matches would attach to a real person).
+        if not user.is_seed:
+            raise SystemExit(
+                f"Seed refuses: {phone} belongs to a real (non-seed) account")
         return user, False
     user = User(phone=phone, role=role, is_seed=True, **fields)
     db.add(user)
@@ -156,11 +161,15 @@ def seed(db: Session) -> dict:
                               employer_id=shift.employer_id, status=status,
                               score=round(rng.uniform(55, 98), 1),
                               super_like=(j == 0),
-                              standby_position=1 if status == MatchStatus.standby else None)
+                              standby_position=None)
                 db.add(match)
                 db.flush()
             matches.append(match)
     db.flush()
+    # BH-31: dense standby positions per shift (was always position=1).
+    from .services import renumber_standby
+    for shift in shifts:
+        renumber_standby(db, shift.id)
 
     # Past attended -> fees (kuch paid, kuch owed), ratings, messages
     fee_count = 0

@@ -98,11 +98,17 @@ def verify_otp(body: OtpVerify, request: Request, db: Session = Depends(get_db))
         db.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Wrong OTP")
 
-    # Correct code: consume it whatever happens next, so a suspended /
-    # deleted / role-less attempt cannot replay the same OTP (SEC-04).
-    otp.consumed = True
     user = db.scalar(select(User).where(User.phone == body.phone))
     is_new = user is None
+    # BH-01: the app verifies OTP first, THEN asks new users for a role and
+    # re-verifies with the same code. Consuming the OTP on the role-less
+    # attempt broke every new signup. Role-missing / invalid-admin attempts
+    # do NOT consume; suspended/deleted/success do (no replay, SEC-04).
+    if is_new and body.role is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "role (worker|employer) is required for a new user")
+    if is_new and body.role == Role.admin and body.phone != settings.admin_phone:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin accounts are created by the platform only")
+    otp.consumed = True
     if user is not None and user.deleted_at is not None:
         db.commit()
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This account was deleted")
@@ -110,12 +116,6 @@ def verify_otp(body: OtpVerify, request: Request, db: Session = Depends(get_db))
         db.commit()
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Account suspended. Contact support.")
     if is_new:
-        if body.role is None:
-            db.commit()
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "role (worker|employer) is required for a new user")
-        if body.role == Role.admin and body.phone != settings.admin_phone:
-            db.commit()
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin accounts are created by the platform only")
         user = User(phone=body.phone, role=body.role,
                     consent_version=CONSENT_VERSION, consent_at=now)
         db.add(user)

@@ -1,6 +1,9 @@
 import { WS_CONFIG } from '../constants/config';
 import { getToken } from './storage';
 import { Message } from '../types/api';
+import { isChatMessageFrame } from '../utils/chatFrame';
+
+export { isChatMessageFrame };
 
 /**
  * Match chat ka real WebSocket (docs/API_CONTRACT.md):
@@ -22,14 +25,19 @@ export const connectMatchChat = async (
   onMessage: (message: Message) => void,
   onStatus?: (status: ChatConnectionStatus) => void,
 ): Promise<MatchChatConnection> => {
-  const token = await getToken('access');
   let ws: WebSocket | null = null;
   let closedByUser = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let attempts = 0;
 
-  const connect = () => {
+  const connect = async () => {
     onStatus?.(attempts === 0 ? 'connecting' : 'reconnecting');
+    // BH-32: fetch a FRESH access token on every (re)connect — the captured
+    // token expired after 30 min and reconnect looped forever on 4401.
+    const token = await getToken('access');
+    if (closedByUser) {
+      return;
+    }
     ws = new WebSocket(
       `${WS_CONFIG.BASE_URL}/ws/matches/${matchId}?token=${encodeURIComponent(token ?? '')}`,
     );
@@ -39,13 +47,19 @@ export const connectMatchChat = async (
     };
     ws.onmessage = event => {
       try {
-        onMessage(JSON.parse(event.data as string) as Message);
+        const parsed: unknown = JSON.parse(event.data as string);
+        if (isChatMessageFrame(parsed)) {
+          onMessage(parsed);
+        }
+        // Error/other frames ignored — never appended as messages (BH-32).
       } catch {
         // Galat frame ignore karo, connection zinda rakho.
       }
     };
-    ws.onclose = () => {
-      if (closedByUser) {
+    ws.onclose = event => {
+      // BH-32: auth/forbidden closes are terminal — retrying with the same
+      // credentials can never succeed and hammered the server forever.
+      if (closedByUser || event.code === 4401 || event.code === 4403) {
         onStatus?.('closed');
         return;
       }

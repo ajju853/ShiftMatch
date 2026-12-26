@@ -108,8 +108,32 @@ def initiate_payment(invoice_id: str, body: PayInitiateIn | None = None,
     if invoice.status not in OPEN_INVOICE_STATES:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             f"Cannot pay invoice in state {invoice.status.value}")
-    idem_key = (body.idempotency_key if body else None) or idempotency_key_header
+    raw_key = (body.idempotency_key if body else None) or idempotency_key_header
+    # BH-10: idempotency keys are scoped per employer — a global key let one
+    # employer 409-block (and probe) another employer's payments.
+    idem_key = f"{employer.id}:{raw_key}"[:120] if raw_key else None
     provider = get_payment_provider()
+    # BH-12: zero-payable invoice (all fees held/waived) is not payable;
+    # creating a Rs0 order 500'd on the payments CHECK constraint.
+    if invoice_payable_inr(invoice) <= 0:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "Invoice has nothing payable")
+    # BH-11: re-initiating a pending invoice returns the existing order
+    # instead of minting a second payable order (double-charge risk).
+    if invoice.status == InvoiceStatus.pending and invoice.provider_order_id:
+        existing_pay = db.scalar(select(Payment).where(
+            Payment.invoice_id == invoice.id,
+            Payment.provider_order_id == invoice.provider_order_id))
+        if existing_pay is not None:
+            return PayInitiateOut(
+                invoice_id=invoice.id, provider=provider.name,
+                provider_order_id=existing_pay.provider_order_id,
+                amount_inr=existing_pay.amount_inr,
+                amount_paise=existing_pay.amount_inr * 100,
+                status=invoice.status, key_id=provider.key_id,
+                sandbox=provider.sandbox,
+                taxable_amount_inr=invoice.amount_inr,
+                gst_amount_inr=invoice.gst_amount_inr or 0)
     if idem_key:
         existing = db.scalar(select(Payment).where(Payment.idempotency_key == idem_key))
         if existing is not None:
@@ -244,6 +268,11 @@ async def razorpay_webhook(request: Request,
         db.rollback()
         return {"status": "duplicate_ignored", "event_id": event_id}
 
+    # BH-19: signed-but-malformed field types must 400, never 500 in SQL.
+    if not isinstance(entity.get("order_id"), (str, type(None))) or \
+            not isinstance(entity.get("id"), (str, type(None))):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "Invalid webhook payload shape")
     order_id = entity.get("order_id")
     # Invoice current order se, ya purane payment row se (retry ke baad purane
     # order ka captured webhook aaye to bhi paisa reconcile ho, GAP-004)

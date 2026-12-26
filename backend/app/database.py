@@ -18,6 +18,13 @@ if settings.database_url.startswith("sqlite"):
         cursor = dbapi_conn.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA busy_timeout=30000")
+        # Phase 13: WAL lets readers proceed while one writer commits.
+        # In rollback-journal mode, concurrent booking writers blocked on
+        # readers' SHARED locks until busy_timeout (accept c50 collapse in
+        # docs/performance/LOAD_TEST_REPORT.md). synchronous=NORMAL is the
+        # standard WAL pairing (still crash-safe, fewer fsyncs).
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=NORMAL")
         cursor.close()
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 

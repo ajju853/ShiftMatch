@@ -324,10 +324,17 @@ def expire_stale_matches(db: Session, now=None, expiry_hours: int | None = None)
     hours = expiry_hours if expiry_hours is not None else settings.match_expiry_hours
     cutoff = now - timedelta(hours=hours)
     expired = 0
+    # BH-14: standby matches never expired — workers stayed "standby" for
+    # shifts long past. Pending on cancelled/hidden shifts also expire.
     pending = db.scalars(select(Match).where(
-        Match.status == MatchStatus.pending_employer)).all()
+        Match.status.in_([MatchStatus.pending_employer,
+                          MatchStatus.standby]))).all()
     for match in pending:
-        if as_utc(match.created_at) <= cutoff or shift_start_of(match.shift) <= now:
+        shift_dead = match.shift.status in (ShiftStatus.cancelled,
+                                            ShiftStatus.hidden)
+        if shift_dead or shift_start_of(match.shift) <= now or (
+                match.status == MatchStatus.pending_employer
+                and as_utc(match.created_at) <= cutoff):
             match.status = MatchStatus.expired
             match.standby_position = None
             expired += 1
@@ -358,6 +365,9 @@ def send_reconfirm_reminders(db: Session, within_days: int = 1, now=None) -> int
         )
     ).all()
     for match in matches:
+        # BH-14: no reminder once the shift has ended (same-day late run).
+        if is_shift_over(match.shift):
+            continue
         already = db.scalar(select(func.count(Notification.id)).where(
             Notification.user_id == match.worker_id,
             Notification.type == "reconfirm_reminder",
@@ -365,13 +375,14 @@ def send_reconfirm_reminders(db: Session, within_days: int = 1, now=None) -> int
         )) or 0
         if already:
             continue
-        create_notification(
+        notif = create_notification(
             db, match.worker_id, "reconfirm_reminder",
             "Shift confirm karo",
             f"'{match.shift.title}' {match.shift.date} ko hai — reconfirm karke seat pakki karo.",
             {"match_id": match.id, "shift_id": match.shift_id},
         )
-        sent += 1
+        if notif is not None:  # BH-14: pref-off skip is not "sent"
+            sent += 1
     if sent:
         db.commit()
     return sent
@@ -411,7 +422,8 @@ def promote_standby(db: Session, shift_id: str) -> Match | None:
         return None
     filled = db.scalar(select(func.count(Match.id)).where(
         Match.shift_id == shift_id,
-        Match.status.in_([MatchStatus.matched, MatchStatus.confirmed]))) or 0
+        Match.status.in_([MatchStatus.matched, MatchStatus.confirmed,
+                          MatchStatus.attended]))) or 0  # BH-04
     if filled >= shift.slots:
         renumber_standby(db, shift_id)
         return None
@@ -430,6 +442,14 @@ def promote_standby(db: Session, shift_id: str) -> Match | None:
             if is_blocked_pair(db, cand.worker_id, cand.employer_id):
                 reason = "blocked"
         if reason is not None:
+            # BH-27: don't re-notify the same skip on every promotion attempt.
+            from .models import Notification as _Notif
+            already = db.scalar(select(func.count(_Notif.id)).where(
+                _Notif.user_id == cand.worker_id,
+                _Notif.type == "standby_skipped",
+                _Notif.data["match_id"].as_string() == cand.id)) or 0
+            if already:
+                continue
             create_notification(
                 db, cand.worker_id, "standby_skipped",
                 "Standby par hi ho",
@@ -503,8 +523,12 @@ def recompute_invoice_amounts(db: Session, invoice: Invoice) -> None:
     invoice.gstin = employer.gstin if employer else None
     if invoice.gstin:
         invoice.gst_rate_percent = GST_RATE_PERCENT
-        invoice.gst_amount_inr = int(round(
-            invoice.amount_inr * GST_RATE_PERCENT / 100))
+        # BH-09: commercial half-up rounding. Python round() is banker's:
+        # 225*18% = 40.5 -> 40 (1 rupee GST short). Decimal quantize instead.
+        from decimal import ROUND_HALF_UP, Decimal
+        invoice.gst_amount_inr = int(
+            (Decimal(invoice.amount_inr * GST_RATE_PERCENT) / Decimal(100))
+            .quantize(Decimal("1"), rounding=ROUND_HALF_UP))
     else:
         invoice.gst_rate_percent = 0
         invoice.gst_amount_inr = 0

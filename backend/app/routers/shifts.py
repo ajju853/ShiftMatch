@@ -45,6 +45,15 @@ def create_shift(body: ShiftCreate, employer: User = Depends(require_role(Role.e
     if body.date < today_ist():
         raise ApiException(status.HTTP_400_BAD_REQUEST, SHIFT_IN_PAST,
                            "Shift date cannot be in the past (Asia/Kolkata)")
+    # BH-07: a today-shift that already ended (IST) would be born invisible;
+    # absurd far-future dates pollute the feed forever. Cap at 365 days.
+    from datetime import timedelta as _td
+    if body.date > today_ist() + _td(days=365):
+        raise ApiException(status.HTTP_400_BAD_REQUEST, VALIDATION_ERROR,
+                           "Shift date cannot be more than 365 days ahead")
+    if shift_end_ist(body.date, body.end_time) <= now_ist():
+        raise ApiException(status.HTTP_400_BAD_REQUEST, SHIFT_IN_PAST,
+                           "Shift has already ended today (Asia/Kolkata)")
     if body.end_time <= body.start_time:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "end_time must be after start_time")
     shift = Shift(employer_id=employer.id, **body.model_dump())
@@ -75,6 +84,10 @@ def worker_feed(
                            "lat and lng must be provided together")
     stmt = (select(Shift).options(joinedload(Shift.employer))
             .where(Shift.status == ShiftStatus.open, Shift.date >= today_ist()))
+    # BH-06: already-swiped (passed or applied) shifts must not reappear in
+    # the deck on refresh — passing was not sticky and applied cards looped.
+    swiped_ids = select(Swipe.shift_id).where(Swipe.worker_id == worker.id)
+    stmt = stmt.where(Shift.id.not_in(swiped_ids))
     blocked = blocked_counterpart_ids(db, worker.id)
     if blocked:
         stmt = stmt.where(Shift.employer_id.not_in(blocked))
@@ -186,6 +199,10 @@ def patch_shift(shift_id: str, body: ShiftPatch,
     if merged["date"] < today_ist():
         raise ApiException(status.HTTP_400_BAD_REQUEST, SHIFT_IN_PAST,
                            "Shift date cannot be in the past (Asia/Kolkata)")
+    from datetime import timedelta as _td
+    if merged["date"] > today_ist() + _td(days=365):
+        raise ApiException(status.HTTP_400_BAD_REQUEST, VALIDATION_ERROR,
+                           "Shift date cannot be more than 365 days ahead")
     schedule_changed = any(f in updates and updates[f] != getattr(shift, f)
                            for f in ("date", "start_time", "end_time"))
     if schedule_changed and shift_start_ist(merged["date"], merged["start_time"]) <= now_ist():
@@ -415,6 +432,14 @@ def swipe(shift_id: str, body: SwipeIn, worker: User = Depends(require_role(Role
             match.cancelled_at = None
             match.late_cancellation = False
     else:  # pass: pending/standby application wapas (GAP-003)
+        # BH-21: passing a matched/confirmed booking silently no-opped while
+        # returning action=pass — worker believed they had withdrawn.
+        if match is not None and match.status in (
+                MatchStatus.matched, MatchStatus.confirmed,
+                MatchStatus.attended, MatchStatus.no_show):
+            raise ApiException(status.HTTP_409_CONFLICT, SHIFT_NOT_OPEN,
+                               "Booking already accepted; cancel the match "
+                               "instead of passing")
         if match is not None and match.status in (
                 MatchStatus.pending_employer, MatchStatus.standby):
             was_standby = match.status == MatchStatus.standby

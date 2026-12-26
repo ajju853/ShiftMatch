@@ -311,7 +311,7 @@ def test_payment_failed_then_retry(client, employer, worker):
 # ------------------------------------------------------------- known gaps
 def test_counterpart_name_photo(client, employer, worker):
     # G8: photo_url is not patchable; set it via the upload endpoint only
-    png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + b"0" * 17 + b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
     worker_photo = client.post(
         "/me/photo", headers=worker["headers"],
         files={"file": ("sneha.png", png, "image/png")}).json()["photo_url"]
@@ -463,7 +463,7 @@ def test_ws_unauthorized_rejected(client, employer, worker):
 def test_photo_upload_validation(client, worker, tmp_path, monkeypatch):
     import app.storage as storage
     monkeypatch.setattr(storage.settings, "upload_dir", str(tmp_path))
-    png = b"\x89PNG\r\n\x1a\n" + b"0" * 100
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + b"0" * 17 + b"\x00\x00\x00\x00IEND\xaeB\x60\x82" + b"0" * 30
     r = client.post("/me/photo", headers=worker["headers"],
                     files={"file": ("me.png", png, "image/png")})
     assert r.status_code == 200, r.text

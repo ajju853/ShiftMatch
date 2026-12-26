@@ -23,6 +23,7 @@ errors return 500 INTERNAL_SERVER_ERROR with no internals. Contract tests:
 | BOOKING_INVALID_STATE | 400/409 | Reconfirm/attendance/rating in wrong state/window |
 | PAYMENT_VERIFICATION_FAILED | 400 | Webhook HMAC mismatch |
 | INTERNAL_SERVER_ERROR | 500 | Unhandled; no internals leaked |
+| PROVIDER_UNAVAILABLE | 502 | Upstream provider (payment/storage) timeout or down; state untouched, safe to retry (Phase 11) |
 Mapping: explicit `ApiException` at specific sites (webhook signature, rate limits,
 role-scoped patch) plus status/message classification in `backend/app/errors.py`
 for the remaining raise sites. SHIFT_CAPACITY_FULL is reserved: accept goes to

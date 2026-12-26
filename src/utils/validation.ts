@@ -60,17 +60,34 @@ export const validateShiftForm = (
   ) {
     errors.end_time = 'End time start ke baad hona chahiye';
   }
-  if (!input.city || input.city.trim().length < 2) {
-    errors.city = 'City zaroori hai';
+  if (!input.city || input.city.trim().length < 2 || input.city.trim().length > 80) {
+    errors.city = 'City zaroori hai (2–80 akshar)';
   }
-  if (!input.area || input.area.trim().length < 2) {
+  if (!input.area || input.area.trim().length < 2 || input.area.trim().length > 120) {
     errors.area = 'Area zaroori hai (workers ko yahi dikhega)';
   }
-  if (input.pay_inr == null || Number.isNaN(input.pay_inr) || input.pay_inr < 100 || input.pay_inr > 100000) {
-    errors.pay_inr = 'Pay ₹100–₹1,00,000 ke beech rakho';
+  // BH-35: backend StrictInt rejects 100.5 / 1.5 — catch inline, not 422.
+  if (
+    input.pay_inr == null ||
+    !Number.isInteger(input.pay_inr) ||
+    input.pay_inr < 100 ||
+    input.pay_inr > 100000
+  ) {
+    errors.pay_inr = 'Pay ₹100–₹1,00,000 ke beech poora number rakho';
   }
-  if (input.slots == null || Number.isNaN(input.slots) || input.slots < 1 || input.slots > 500) {
-    errors.slots = 'Slots 1–500 ke beech rakho';
+  if (
+    input.slots == null ||
+    !Number.isInteger(input.slots) ||
+    input.slots < 1 ||
+    input.slots > 500
+  ) {
+    errors.slots = 'Slots 1–500 ke beech poora number rakho';
+  }
+  if (input.description && input.description.length > 2000) {
+    errors.description = 'Description 2000 akshar se chhota rakho';
+  }
+  if (input.required_skills && input.required_skills.length > 20) {
+    errors.required_skills = 'Zyada se zyada 20 skills';
   }
   return errors;
 };

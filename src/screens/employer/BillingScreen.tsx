@@ -135,7 +135,16 @@ export default function BillingScreen(_props: ScreenProps) {
             <Card key={invoice.id}>
               <View style={styles.cardTop}>
                 <View>
-                  <Text style={styles.amount}>{formatINR(invoice.amount_inr)}</Text>
+                  {/* BH-37: payable total (fee + GST), not taxable amount */}
+                  <Text style={styles.amount}>
+                    {formatINR(invoice.total_amount_inr || invoice.amount_inr)}
+                  </Text>
+                  {invoice.gst_amount_inr > 0 ? (
+                    <Text style={styles.meta}>
+                      Fee {formatINR(invoice.taxable_amount_inr)} + GST{' '}
+                      {invoice.gst_rate_percent}% {formatINR(invoice.gst_amount_inr)}
+                    </Text>
+                  ) : null}
                   <Text style={styles.meta}>
                     {invoice.fee_ids.length} fee{invoice.fee_ids.length === 1 ? '' : 's'} ·{' '}
                     {formatTimestamp(invoice.created_at)}

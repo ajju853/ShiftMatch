@@ -2,7 +2,10 @@ import { Match, User } from '../types/api';
 
 /** ₹ with Indian digit grouping: 1500 -> "₹1,500", 100000 -> "₹1,00,000". */
 export const formatINR = (amount: number): string =>
-  `₹${Math.round(amount).toLocaleString('en-IN')}`;
+  // BH-36: NaN/Infinity rendered as "₹NaN" in money UI.
+  Number.isFinite(amount)
+    ? `₹${Math.round(amount).toLocaleString('en-IN')}`
+    : '—';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -14,8 +17,8 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
  */
 export const formatShiftDate = (date: string): string => {
   const [y, m, d] = date.split('-').map(Number);
-  if (!y || !m || !d) {
-    return date;
+  if (!y || !m || !d || m < 1 || m > 12 || d < 1 || d > 31) {
+    return date; // BH-36: month 13 printed "undefined"
   }
   const weekday = DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
   return `${weekday}, ${d} ${MONTHS[m - 1]}`;
@@ -23,7 +26,7 @@ export const formatShiftDate = (date: string): string => {
 
 export const formatShiftDateLong = (date: string): string => {
   const [y, m, d] = date.split('-').map(Number);
-  if (!y || !m || !d) {
+  if (!y || !m || !d || m < 1 || m > 12 || d < 1 || d > 31) {
     return date;
   }
   const weekday = DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
@@ -118,7 +121,9 @@ export const initialsOf = (name: string | null | undefined): string => {
     .trim()
     .split(/\s+/)
     .slice(0, 2)
-    .map(part => part[0].toUpperCase())
+    // BH-36: Array.from keeps emoji/Hindi grapheme heads intact (part[0]
+    // split surrogate pairs into broken half-characters).
+    .map(part => Array.from(part)[0].toUpperCase())
     .join('');
 };
 
@@ -182,7 +187,15 @@ export const earningsFromMatches = (
 ): EarningsSummary => {
   const attended = matches
     .filter(m => m.status === 'attended' && m.shift)
-    .sort((a, b) => (b.shift!.date < a.shift!.date ? -1 : 1));
+    .sort((a, b) =>
+      b.shift!.date === a.shift!.date
+        ? a.id < b.id
+          ? -1
+          : 1
+        : b.shift!.date < a.shift!.date
+          ? -1
+          : 1,
+    );
   const monthPrefix = todayIST(now).slice(0, 7);
   const rows = attended.map(m => ({
     matchId: m.id,

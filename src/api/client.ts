@@ -188,12 +188,22 @@ api.interceptors.response.use(
         const accessToken = await refreshAccessToken();
         original.headers.Authorization = `Bearer ${accessToken}`;
         return await api(original);
-      } catch {
-        await clearTokens();
-        sessionExpiredHandler?.();
-        return Promise.reject(
-          new ApiError('Session khatm ho gaya, dobara login karo', 401),
-        );
+      } catch (refreshError) {
+        // BH-34: a network blip during refresh destroyed the whole session.
+        // Only an auth rejection (401/403) from refresh ends the session.
+        const status = axios.isAxiosError(refreshError)
+          ? (refreshError.response?.status ?? null)
+          : refreshError instanceof ApiError
+            ? refreshError.status
+            : null;
+        if (status === 401 || status === 403) {
+          await clearTokens();
+          sessionExpiredHandler?.();
+          return Promise.reject(
+            new ApiError('Session khatm ho gaya, dobara login karo', 401),
+          );
+        }
+        return Promise.reject(toApiError(refreshError));
       }
     }
     return Promise.reject(toApiError(error));

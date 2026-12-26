@@ -86,7 +86,12 @@ class CancellationReason(str, enum.Enum):
 
 class User(Base):
     __tablename__ = "users"
-    __table_args__ = (CheckConstraint("expected_day_rate_inr IS NULL OR expected_day_rate_inr >= 0", name="ck_users_expected_rate_nonneg"), CheckConstraint("cancellation_count >= 0 AND late_cancellation_count >= 0", name="ck_users_cancel_counts_nonneg"))
+    __table_args__ = (
+        CheckConstraint("expected_day_rate_inr IS NULL OR expected_day_rate_inr >= 0", name="ck_users_expected_rate_nonneg"),
+        CheckConstraint("cancellation_count >= 0 AND late_cancellation_count >= 0", name="ck_users_cancel_counts_nonneg"),
+        # Phase 13: admin metrics seed-exclusion + role counts (was SCAN users)
+        Index("ix_users_seed_role", "is_seed", "role"),
+    )
 
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
@@ -157,7 +162,14 @@ class RevokedAccessToken(Base):
 
 class Shift(Base):
     __tablename__ = "shifts"
-    __table_args__ = (CheckConstraint("pay_inr > 0", name="ck_shifts_pay_positive"), CheckConstraint("slots >= 1", name="ck_shifts_slots_positive"), CheckConstraint("lat IS NULL OR (lat >= -90 AND lat <= 90)", name="ck_shifts_lat_range"), CheckConstraint("lng IS NULL OR (lng >= -180 AND lng <= 180)", name="ck_shifts_lng_range"))
+    __table_args__ = (
+        CheckConstraint("pay_inr > 0", name="ck_shifts_pay_positive"),
+        CheckConstraint("slots >= 1", name="ck_shifts_slots_positive"),
+        CheckConstraint("lat IS NULL OR (lat >= -90 AND lat <= 90)", name="ck_shifts_lat_range"),
+        CheckConstraint("lng IS NULL OR (lng >= -180 AND lng <= 180)", name="ck_shifts_lng_range"),
+        # Phase 13: worker feed (status + city + date range)
+        Index("ix_shifts_feed_status_city_date", "status", "city", "date"),
+    )
 
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
@@ -209,6 +221,14 @@ class Match(Base):
         CheckConstraint("score >= 0 AND score <= 100", name="ck_matches_score_range"),
         CheckConstraint("standby_position IS NULL OR standby_position >= 1",
                         name="ck_matches_standby_positive"),
+        # Phase 13: candidates/filled/standby (shift+status), worker stats
+        # + conflict guard (worker+status), my-matches order (worker/employer
+        # + created_at), admin metrics + expiry job (status; was SCAN matches)
+        Index("ix_matches_shift_status", "shift_id", "status"),
+        Index("ix_matches_worker_status", "worker_id", "status"),
+        Index("ix_matches_worker_created", "worker_id", "created_at"),
+        Index("ix_matches_employer_created", "employer_id", "created_at"),
+        Index("ix_matches_status", "status"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
@@ -244,7 +264,11 @@ class Match(Base):
 
 class Message(Base):
     __tablename__ = "messages"
-    __table_args__ = (UniqueConstraint("match_id", "sender_id", "client_msg_id"),)
+    __table_args__ = (
+        UniqueConstraint("match_id", "sender_id", "client_msg_id"),
+        # Phase 13: chat history order (was TEMP B-TREE sort per page)
+        Index("ix_messages_match_created", "match_id", "created_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     match_id: Mapped[str] = mapped_column(ForeignKey("matches.id"), index=True)
@@ -258,7 +282,11 @@ class Message(Base):
 class Fee(Base):
     """Employer ki fee ledger entry. V1 me payment gateway nahi, sirf hisaab."""
     __tablename__ = "fees"
-    __table_args__ = (CheckConstraint("amount_inr > 0", name="ck_fees_amount_positive"),)
+    __table_args__ = (
+        CheckConstraint("amount_inr > 0", name="ck_fees_amount_positive"),
+        # Phase 13: employer fee summary by status
+        Index("ix_fees_employer_status", "employer_id", "status"),
+    )
 
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
@@ -315,6 +343,10 @@ class PaymentStatus(str, enum.Enum):
 
 class Notification(Base):
     __tablename__ = "notifications"
+    __table_args__ = (
+        # Phase 13: notification list order (was TEMP B-TREE sort per page)
+        Index("ix_notifications_user_created", "user_id", "created_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)

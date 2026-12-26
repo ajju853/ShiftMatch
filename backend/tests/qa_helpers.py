@@ -95,7 +95,7 @@ def matched(client, employer, worker, shift=None, **shift_kw):
 def attended(client, employer, worker, attended_flag=True):
     """Today shift -> matched -> attendance marked. Returns (shift, match_id)."""
     shift, match_id = matched(client, employer, worker,
-                              date=str(today_ist()))
+                              date=str(today_ist()), start_time="00:00:00")
     r = client.post(f"/matches/{match_id}/attendance",
                     headers=employer["headers"],
                     json={"attended": attended_flag})

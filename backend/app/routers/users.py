@@ -73,6 +73,21 @@ def get_availability(worker: User = Depends(require_role(Role.worker)),
 def put_availability(body: AvailabilityIn, worker: User = Depends(require_role(Role.worker)),
                      db: Session = Depends(get_db)):
     """Poori availability replace karo (purani windows hat jaati hain)."""
+    # BH-18: duplicate/overlapping windows and past specific dates.
+    from ..timeutil import today_ist as _today
+    seen = []
+    for w in body.windows:
+        if w.date is not None and w.date < _today():
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "Availability date cannot be in the past")
+        for other in seen:
+            same_day = (w.weekday is not None and w.weekday == other.weekday) or \
+                (w.date is not None and w.date == other.date)
+            if same_day and w.start_time < other.end_time and \
+                    other.start_time < w.end_time:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                    "Availability windows overlap on the same day")
+        seen.append(w)
     for w in body.windows:
         if w.end_time <= w.start_time:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "end_time must be after start_time")
@@ -183,6 +198,18 @@ def export_me(user: User = Depends(get_current_user_allow_suspended),
         "ratings_given": [
             {"match_id": r.match_id, "stars": r.stars, "comment": r.comment}
             for r in rows(select(Rating).where(Rating.rater_id == user.id))],
+        # BH-30: DPDP export omitted data held ABOUT the user.
+        "ratings_received": [
+            {"match_id": r.match_id, "stars": r.stars, "comment": r.comment}
+            for r in rows(select(Rating).where(Rating.ratee_id == user.id))],
+        "reports_against_me": [
+            {"id": r.id, "reason": r.reason.value, "status": r.status.value}
+            for r in rows(select(UserReport).where(
+                UserReport.reported_id == user.id))],
+        "blocks": [
+            {"blocked_user_id": b.blocked_id}
+            for b in rows(select(UserBlock).where(
+                UserBlock.blocker_id == user.id))],
         "fees": [
             {"id": f.id, "match_id": f.match_id, "amount_inr": f.amount_inr,
              "status": f.status.value}
@@ -253,6 +280,19 @@ def delete_me(user: User = Depends(get_current_user_allow_suspended), db: Sessio
             promote_shifts.append(match.shift_id)
     for shift_id in promote_shifts:
         promote_standby(db, shift_id)
+    # BH-02: a deleted employer's open/paused shifts stayed in the worker
+    # feed and remained swipeable. Cancel them (matches already cancelled
+    # + notified above).
+    if user.role == Role.employer:
+        from ..models import Shift, ShiftStatus
+        for shift in db.scalars(select(Shift).where(
+                Shift.employer_id == user.id,
+                Shift.status.in_([ShiftStatus.open, ShiftStatus.paused]))):
+            shift.status = ShiftStatus.cancelled
+            shift.cancelled_by_id = user.id
+            shift.cancellation_reason = CancellationReason.other
+            shift.cancellation_note = "account_deleted"
+            shift.cancelled_at = datetime.now(timezone.utc)
     db.execute(update(RefreshToken).where(RefreshToken.user_id == user.id).values(revoked=True))
     db.execute(delete(WorkerAvailability).where(WorkerAvailability.worker_id == user.id))
     db.execute(delete(DeviceToken).where(DeviceToken.user_id == user.id))

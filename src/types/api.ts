@@ -79,6 +79,7 @@ export interface User {
   expected_day_rate_inr: number | null;
   business_name: string | null;
   business_type: string | null;
+  gstin: string | null;
   is_suspended: boolean;
   is_verified: boolean;
   rating_avg: number | null;
@@ -115,6 +116,7 @@ export interface ProfilePatch {
   expected_day_rate_inr?: number;
   business_name?: string;
   business_type?: string;
+  gstin?: string;
 }
 
 export interface Shift {
@@ -212,6 +214,8 @@ export interface Match {
   /** Worker check-in/out (Phase 9); coarse location sirf consent par server par. */
   checked_in_at: string | null;
   checked_out_at: string | null;
+  checkin_lat: number | null;
+  checkin_lng: number | null;
   unread_count: number;
   created_at: string;
 }
@@ -256,6 +260,14 @@ export interface Invoice {
   fee_ids: string[];
   paid_at: string | null;
   created_at: string;
+  // BH-37: GST breakup was missing from the FE contract; Billing showed
+  // amount_inr (taxable) as if it were the payable total.
+  gstin: string | null;
+  taxable_amount_inr: number;
+  gst_rate_percent: number;
+  gst_amount_inr: number;
+  total_amount_inr: number;
+  gst_note: string | null;
 }
 
 export interface PayInitiateResult {
@@ -268,6 +280,8 @@ export interface PayInitiateResult {
   status: InvoiceStatus;
   sandbox: boolean;
   key_id: string;
+  taxable_amount_inr: number;
+  gst_amount_inr: number;
 }
 
 export interface NotificationItem {
@@ -276,6 +290,8 @@ export interface NotificationItem {
   title: string;
   body: string;
   data: Record<string, unknown>;
+  push_status: string;
+  push_error: string | null;
   read_at: string | null;
   created_at: string;
 }

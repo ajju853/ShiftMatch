@@ -27,9 +27,13 @@ def get_config_int(db: Session, key: str) -> int:
     if row is None or row.value is None:
         return config_default(key)
     try:
-        return int(row.value)
+        value = int(row.value)
     except (TypeError, ValueError):
         return config_default(key)
+    # BH-20: a corrupt/manually-edited DB row must not escape the approved
+    # range (fee 99999 would bill employers far beyond 149-249).
+    lo, hi, _ = CONFIG_KEYS[key]
+    return max(lo, min(hi, value))
 
 
 def fee_per_filled_shift(db: Session) -> int:
