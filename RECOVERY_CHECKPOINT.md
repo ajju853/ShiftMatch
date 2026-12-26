@@ -1,25 +1,25 @@
-# RECOVERY CHECKPOINT — ShiftMatch
-Updated: 2026-12-26 · Branch feat/complete-product · Roadmap: official 18 phases FROZEN (MASTER_PLAN.md)
-Current: Phase 8 Web Frontend Development IN_PROGRESS (god-tier redesign + admin/notifications).
-Push: NOT done for feat/complete-product (Ajju approval at milestone). Master has PR #1 merged 6e67858.
+# RECOVERY CHECKPOINT — ShiftMatch PAUSED 2026-12-26 evening (Ajju: subah kaam karenge)
+Branch feat/complete-product · PR #2 https://github.com/ajju853/ShiftMatch/pull/2 (NO merge, Ajju approval)
+Last verified commit: 6534d13 (463 backend + 91 Jest, bug hunt 44/38/6) pushed remote 11b7bff.
+WIP commit after this = core-audit/perf partial edits, UNVERIFIED, local only, re-verify before trusting.
 
-## Completed with evidence
-- P0 audit PASS; P1 research PASS_WITH_ACCEPTED_RISK (cc8076c, 5f70683 gap analysis 42 findings)
-- P2 architecture, P3 database, P5 algorithms, P6 UI/UX design: PASS_WITH_ACCEPTED_RISK (3a5270d, d72ebd5)
-- P4 API engineering PASS (f046076 58 tests, ebf8756 P0 gaps 89 tests TZ=UTC verified)
-- P7 backend PASS (90552bc seed/admin/notifications/payments sandbox; 45->89 tests)
-- Baseline retro-verification f376962: pytest/Jest 4/4/tsc/lint/smoke 19/19 re-run by coordinator.
+## Verified done (evidence docs/evidence/)
+Phases 0-12 PASS/PASS_WITH_ACCEPTED_RISK: audit, research, architecture, DB, API
+contracts, algorithms, UI/UX, backend, frontend dark premium Tinder-style, integrations
+sandbox, Android project (APK blocked no SDK), QA 412, security 437, bug hunt 463.
+Screenshots docs/evidence/screenshots/ + PRODUCT_DESIGN_BOARD.html.
 
-## Pending in order
-8 frontend gate -> 9 integrations (sandbox) -> 10 Android -> 11 QA -> 12 security ->
-13 performance -> 14 UAT prep -> 15 DevOps/prod readiness -> 16 final audit+verdict ->
-17 launch ops (Ajju approval for actual launch/deploy/paid activation).
-
-## Blockers (BLOCKERS.md)
-Real SMS MSG91/DLT, Razorpay, Play Store $25, hosting/deploy, CI workflow manual fix,
-Android SDK availability unknown, child-agent repo edit check (staging workaround).
-
-## Next exact action
-Receive Phase 8 frontend result -> gate verify (tsc/lint/Jest/build/smoke/screenshots)
--> evidence + commit -> Phase 9 integrations sandbox hardening.
-On resume: read MASTER_PLAN + PROJECT_STATUS + this file, git status, verify actual state.
+## Tomorrow first step (core-first, Ajju)
+1. git status, review WIP commit diff, run backend+Jest suites, keep or revert WIP pieces.
+2. CORE AUDIT: run every core flow real (OTP worker/employer/admin, profile, shift
+   CRUD/pause, discover+score, swipe, accept/standby, chat, reconfirm, cancel,
+   check-in/out, attendance/contest, fee/invoice/GST/pay/refund, ratings,
+   notifications, disputes, report/block, admin, export/deletion) mobile+web,
+   evidence per flow, fix broken, regression.
+3. Fix bug-hunt Partials BH-39..44 where feasible.
+4. Then 6 features: no-show guarantee, wage confirmation, reliability score,
+   urgent boost, repeat hire/buddy, net-pay calculator.
+5. Then Phase 13 performance (scripts/perf partial), 14 UAT, 15 DevOps, 16 final
+   audit verdict, 17 launch ops.
+Advanced roadmap ON HOLD until Ajju says. Blockers: APK SDK, CI workflow manual fix,
+real MSG91/Razorpay/FCM/Play/hosting activation, GST CA, external pentest.

@@ -10,12 +10,12 @@ Gates A-F per phase. Statuses: NOT_STARTED/IN_PROGRESS/BLOCKED/FAILED/PASS/PASS_
 | 5 | Core Logic & Algorithm Engineering | PASS_WITH_ACCEPTED_RISK |
 | 6 | UI/UX Design | PASS_WITH_ACCEPTED_RISK |
 | 7 | Backend Development | PASS |
-| 8 | Web Frontend Development | IN_PROGRESS |
-| 9 | Third-Party Integrations | NOT_STARTED |
-| 10 | Android App Development | NOT_STARTED |
-| 11 | System Integration & QA | NOT_STARTED |
-| 12 | Security & Compliance | NOT_STARTED |
-| 13 | Performance & Scalability | NOT_STARTED |
+| 8 | Web Frontend Development | PASS_WITH_ACCEPTED_RISK |
+| 9 | Third-Party Integrations | PASS_WITH_ACCEPTED_RISK |
+| 10 | Android App Development | PASS_WITH_ACCEPTED_RISK |
+| 11 | System Integration & QA | PASS_WITH_ACCEPTED_RISK |
+| 12 | Security & Compliance | PASS_WITH_ACCEPTED_RISK |
+| 13 | Performance & Scalability | IN_PROGRESS (paused) |
 | 14 | User Acceptance Testing | NOT_STARTED |
 | 15 | DevOps & Production Readiness | NOT_STARTED |
 | 16 | Final Audit & Release Certification | NOT_STARTED |
