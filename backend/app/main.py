@@ -2,12 +2,19 @@ import json
 import logging
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import models  # noqa: F401  (tables register karne ke liye)
 from .config import get_settings
 from .database import Base, engine
-from .routers import auth, chat, fees, matches, shifts, users
+from .errors import (INTERNAL_SERVER_ERROR, VALIDATION_ERROR, ApiException,
+                     code_for, error_body)
+from .routers import (admin, auth, chat, disputes, fees, matches, notifications,
+                      payments, safety, shifts, users)
+from .schemas import HealthOut
 
 settings = get_settings()
 
@@ -56,7 +63,38 @@ async def log_requests(request: Request, call_next):
     return response
 
 
-@app.get("/health", tags=["meta"])
+
+# ---------------------------------------------------------- error envelope (G10)
+@app.exception_handler(ApiException)
+async def api_exception_handler(_request: Request, exc: ApiException):
+    return JSONResponse(status_code=exc.status_code,
+                        content=error_body(exc.code, str(exc.detail), exc.details))
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(_request: Request, exc: StarletteHTTPException):
+    message = exc.detail if isinstance(exc.detail, str) else "Request failed"
+    return JSONResponse(status_code=exc.status_code,
+                        content=error_body(code_for(exc.status_code, message), message))
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(_request: Request, exc: RequestValidationError):
+    errors = [{"loc": [str(x) for x in e["loc"]], "msg": e["msg"], "type": e["type"]}
+              for e in exc.errors()]
+    message = errors[0]["msg"] if errors else "Validation failed"
+    return JSONResponse(status_code=422,
+                        content=error_body(VALIDATION_ERROR, message,
+                                           {"errors": errors}))
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_request: Request, exc: Exception):
+    logger.exception("Unhandled error: %s", exc)
+    return JSONResponse(status_code=500,
+                        content=error_body(INTERNAL_SERVER_ERROR, "Internal server error"))
+
+@app.get("/health", response_model=HealthOut, tags=["meta"])
 def health():
     return {"status": "ok", "env": settings.env}
 
@@ -68,3 +106,20 @@ app.include_router(matches.router)
 app.include_router(chat.router)
 app.include_router(chat.ws_router)
 app.include_router(fees.router)
+app.include_router(admin.router)
+app.include_router(notifications.router)
+app.include_router(disputes.router)
+app.include_router(payments.router)
+app.include_router(chat.chat_router)
+app.include_router(safety.router)
+app.include_router(matches.bulk_router)
+
+# Dev photo storage: local uploads folder static serve hota hai.
+# Production me S3 adapter public URL dega, ye mount zaroori nahi rahega.
+from pathlib import Path
+
+from fastapi.staticfiles import StaticFiles
+
+_upload_dir = Path(settings.upload_dir)
+_upload_dir.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=str(_upload_dir)), name="uploads")

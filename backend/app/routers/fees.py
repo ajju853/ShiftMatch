@@ -19,8 +19,13 @@ def my_fees(employer: User = Depends(require_role(Role.employer)), db: Session =
         Fee.employer_id == employer.id, Fee.status == FeeStatus.owed)) or 0
     paid = db.scalar(select(func.coalesce(func.sum(Fee.amount_inr), 0)).where(
         Fee.employer_id == employer.id, Fee.status == FeeStatus.paid)) or 0
+    held = db.scalar(select(func.coalesce(func.sum(Fee.amount_inr), 0)).where(
+        Fee.employer_id == employer.id, Fee.status == FeeStatus.held)) or 0
+    waived = db.scalar(select(func.coalesce(func.sum(Fee.amount_inr), 0)).where(
+        Fee.employer_id == employer.id, Fee.status == FeeStatus.waived)) or 0
     return FeesSummaryOut(
         total_owed_inr=int(owed), total_paid_inr=int(paid),
+        total_held_inr=int(held), total_waived_inr=int(waived),
         fees=[FeeOut(id=f.id, match_id=f.match_id, shift_id=f.shift_id, worker_id=f.worker_id,
                      amount_inr=f.amount_inr, status=f.status.value, created_at=f.created_at) for f in fees],
     )

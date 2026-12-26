@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Theme navy 900 (#0A1F44) from src/constants/theme.ts -->
+    <color name="ic_launcher_background">#0A1F44</color>
+    <color name="splash_background">#0A1F44</color>
+    <color name="app_background">#EDF2F9</color>
+</resources>

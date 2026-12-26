@@ -19,3 +19,12 @@ venv/
 .pytest_cache/
 backend/shiftmatch.db
 *.db
+
+# Android (Phase 10)
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/.cxx/
+*.aab
+*.apk

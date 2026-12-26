@@ -1,7 +1,8 @@
 """Database models. Ek hi User table, role se worker/employer alag hota hai."""
 import enum
 import uuid
-from datetime import date, datetime, time, timezone
+from datetime import date as _date
+from datetime import datetime, time, timezone
 
 from sqlalchemy import JSON, Boolean, Date, DateTime, Enum, Float, ForeignKey, Integer, String, Text, Time, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -20,6 +21,7 @@ def _now() -> datetime:
 class Role(str, enum.Enum):
     worker = "worker"
     employer = "employer"
+    admin = "admin"
 
 
 class ShiftCategory(str, enum.Enum):
@@ -34,7 +36,9 @@ class ShiftCategory(str, enum.Enum):
 
 class ShiftStatus(str, enum.Enum):
     open = "open"
+    paused = "paused"  # employer ne roka hai (Phase 9): feed/swipe/accept band, resume ho sakta hai
     cancelled = "cancelled"
+    hidden = "hidden"  # admin moderation: feed se gayab, data rehta hai
 
 
 class SwipeAction(str, enum.Enum):
@@ -53,12 +57,29 @@ class MatchStatus(str, enum.Enum):
     cancelled = "cancelled"
     rejected = "rejected"                  # employer ne mana kiya
     withdrawn = "withdrawn"                # worker ne like wapas liya
+    expired = "expired"                    # pending match time par accept nahi hua
 
 
 class FeeStatus(str, enum.Enum):
-    owed = "owed"
+    owed = "owed"        # collectible; invoice me ja sakti hai
+    held = "held"        # attendance contest/dispute par hold (GAP-006): collectible NAHI
     paid = "paid"
-    waived = "waived"
+    waived = "waived"    # admin ne maaf ki (audit log ke saath)
+
+
+class CancellationReason(str, enum.Enum):
+    """Cancel ka reason code (GAP-005). Har cancel par zaroori; 'other' par note bhi."""
+    schedule_conflict = "schedule_conflict"
+    personal_emergency = "personal_emergency"
+    illness = "illness"
+    travel_issue = "travel_issue"
+    venue_changed = "venue_changed"
+    event_cancelled = "event_cancelled"
+    staffing_no_longer_needed = "staffing_no_longer_needed"
+    worker_unavailable = "worker_unavailable"
+    employer_request = "employer_request"
+    policy_violation = "policy_violation"
+    other = "other"
 
 
 class User(Base):
@@ -78,6 +99,17 @@ class User(Base):
     # Employer profile
     business_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
     business_type: Mapped[str | None] = mapped_column(String(60), nullable=True)  # agency/cafe/warehouse...
+    gstin: Mapped[str | None] = mapped_column(String(15), nullable=True)  # employer GSTIN (Phase 9)
+    is_suspended: Mapped[bool] = mapped_column(Boolean, default=False)
+    suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_verified: Mapped[bool] = mapped_column(Boolean, default=False)  # admin-verified employer
+    is_seed: Mapped[bool] = mapped_column(Boolean, default=False)  # fictional seed account
+    # Reliability (GAP-005): matched/confirmed booking cancel karne ka record.
+    # late = shift start se config hours ke andar cancel. Admin review ke liye,
+    # auto-ban nahi (v1 policy).
+    cancellation_count: Mapped[int] = mapped_column(Integer, default=0)
+    late_cancellation_count: Mapped[int] = mapped_column(Integer, default=0)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -112,7 +144,7 @@ class Shift(Base):
     title: Mapped[str] = mapped_column(String(160))
     category: Mapped[ShiftCategory] = mapped_column(Enum(ShiftCategory))
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    date: Mapped[date] = mapped_column(Date, index=True)
+    date: Mapped[_date] = mapped_column(Date, index=True)
     start_time: Mapped[time] = mapped_column(Time)
     end_time: Mapped[time] = mapped_column(Time)
     city: Mapped[str] = mapped_column(String(80), index=True)
@@ -124,9 +156,17 @@ class Shift(Base):
     required_skills: Mapped[list] = mapped_column(JSON, default=list)
     language: Mapped[str | None] = mapped_column(String(40), nullable=True)
     status: Mapped[ShiftStatus] = mapped_column(Enum(ShiftStatus), default=ShiftStatus.open)
+    # Cancellation record (GAP-005): kisne, kyun, kab, late tha ya nahi
+    cancelled_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    cancellation_reason: Mapped[CancellationReason | None] = mapped_column(
+        Enum(CancellationReason), nullable=True)
+    cancellation_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    late_cancellation: Mapped[bool] = mapped_column(Boolean, default=False)
+    seed_key: Mapped[str | None] = mapped_column(String(80), unique=True, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
-    employer: Mapped[User] = relationship()
+    employer: Mapped[User] = relationship(foreign_keys=[employer_id])
 
 
 class Swipe(Base):
@@ -154,7 +194,20 @@ class Match(Base):
     super_like: Mapped[bool] = mapped_column(Boolean, default=False)
     standby_position: Mapped[int | None] = mapped_column(Integer, nullable=True)
     reconfirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Cancellation record (GAP-005)
+    cancelled_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    cancellation_reason: Mapped[CancellationReason | None] = mapped_column(
+        Enum(CancellationReason), nullable=True)
+    cancellation_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    late_cancellation: Mapped[bool] = mapped_column(Boolean, default=False)
     attendance_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Worker check-in/out (Phase 9). Coarse location (~111m) sirf consent par.
+    checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    checked_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    checkin_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    checkin_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    checkin_location_consent: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
@@ -165,11 +218,14 @@ class Match(Base):
 
 class Message(Base):
     __tablename__ = "messages"
+    __table_args__ = (UniqueConstraint("match_id", "sender_id", "client_msg_id"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     match_id: Mapped[str] = mapped_column(ForeignKey("matches.id"), index=True)
     sender_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
     body: Mapped[str] = mapped_column(Text)
+    client_msg_id: Mapped[str | None] = mapped_column(String(80), nullable=True)  # duplicate-send guard
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -183,6 +239,7 @@ class Fee(Base):
     employer_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     worker_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
     amount_inr: Mapped[int] = mapped_column(Integer)
+    invoice_id: Mapped[str | None] = mapped_column(ForeignKey("invoices.id"), nullable=True, index=True)
     status: Mapped[FeeStatus] = mapped_column(Enum(FeeStatus), default=FeeStatus.owed)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -198,3 +255,234 @@ class Rating(Base):
     stars: Mapped[int] = mapped_column(Integer)
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+# ---------------------------------------------------------------- Phase 2
+class DisputeStatus(str, enum.Enum):
+    open = "open"
+    resolved = "resolved"
+    rejected = "rejected"
+
+
+class InvoiceStatus(str, enum.Enum):
+    unpaid = "unpaid"
+    pending = "pending"            # sandbox order bana, payment ka wait
+    paid = "paid"
+    failed = "failed"
+    refund_requested = "refund_requested"
+    refund_approved = "refund_approved"
+    refunded = "refunded"
+    void = "void"  # fee hold/waive par pending invoice radd (GAP-004/006); naya invoice banega
+
+
+class PaymentStatus(str, enum.Enum):
+    pending = "pending"
+    paid = "paid"
+    failed = "failed"
+    refunded = "refunded"
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    type: Mapped[str] = mapped_column(String(60), index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    body: Mapped[str] = mapped_column(Text, default="")
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Push dispatch record (Phase 9): not_attempted|sent|failed|no_device|disabled
+    push_status: Mapped[str] = mapped_column(String(20), default="not_attempted")
+    push_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class NotificationPreference(Base):
+    __tablename__ = "notification_preferences"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    push_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    new_candidate: Mapped[bool] = mapped_column(Boolean, default=True)
+    match_updates: Mapped[bool] = mapped_column(Boolean, default=True)
+    reminders: Mapped[bool] = mapped_column(Boolean, default=True)
+    fee_alerts: Mapped[bool] = mapped_column(Boolean, default=True)
+    dispute_alerts: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class WorkerAvailability(Base):
+    """Worker ke available windows. Ya to weekday (0=Mon..6=Sun, har hafte) ya ek specific date."""
+    __tablename__ = "worker_availability"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    worker_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    weekday: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    date: Mapped[_date | None] = mapped_column(Date, nullable=True)
+    start_time: Mapped[time] = mapped_column(Time)
+    end_time: Mapped[time] = mapped_column(Time)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Dispute(Base):
+    __tablename__ = "disputes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    reporter_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    # "general" | "attendance_contest" (GAP-006: contest par fee hold hoti hai)
+    type: Mapped[str] = mapped_column(String(40), default="general", index=True)
+    fee_id: Mapped[str | None] = mapped_column(ForeignKey("fees.id"), nullable=True, index=True)
+    match_id: Mapped[str | None] = mapped_column(ForeignKey("matches.id"), nullable=True, index=True)
+    shift_id: Mapped[str | None] = mapped_column(ForeignKey("shifts.id"), nullable=True)
+    subject: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[DisputeStatus] = mapped_column(Enum(DisputeStatus), default=DisputeStatus.open)
+    resolution: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AuditLog(Base):
+    """Har admin action ki ek row. Kabhi delete nahi hota."""
+    __tablename__ = "audit_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    admin_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    action: Mapped[str] = mapped_column(String(80), index=True)
+    target_type: Mapped[str] = mapped_column(String(40))
+    target_id: Mapped[str] = mapped_column(String(36), index=True)
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Invoice(Base):
+    """Employer ke unpaid fees ka group. Sandbox payment isi par hota hai, asli paisa nahi."""
+    __tablename__ = "invoices"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    employer_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    amount_inr: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="INR")
+    # Payment initiate hote hi amount freeze (GAP-004): iske baad nayi fees
+    # is invoice me NAHI judti, naye invoice me jaati hain.
+    payment_initiated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    status: Mapped[InvoiceStatus] = mapped_column(Enum(InvoiceStatus), default=InvoiceStatus.unpaid)
+    provider: Mapped[str] = mapped_column(String(40), default="razorpay_sandbox")
+    provider_order_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    refund_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # GST breakup (Phase 9): amount_inr = platform fee (taxable). GSTIN ho
+    # to 18% GST judta hai; total_amount_inr = payable. CA review pending.
+    gstin: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    gst_rate_percent: Mapped[int] = mapped_column(Integer, default=0)
+    gst_amount_inr: Mapped[int] = mapped_column(Integer, default=0)
+    total_amount_inr: Mapped[int] = mapped_column(Integer, default=0)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    invoice_id: Mapped[str] = mapped_column(ForeignKey("invoices.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(40), default="razorpay_sandbox")
+    provider_order_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    provider_payment_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    amount_inr: Mapped[int] = mapped_column(Integer)
+    status: Mapped[PaymentStatus] = mapped_column(Enum(PaymentStatus), default=PaymentStatus.pending)
+    idempotency_key: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
+    raw: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class WebhookEvent(Base):
+    """Webhook idempotency: ek event_id ek hi baar process hota hai."""
+    __tablename__ = "webhook_events"
+    __table_args__ = (UniqueConstraint("provider", "event_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    provider: Mapped[str] = mapped_column(String(40))
+    event_id: Mapped[str] = mapped_column(String(120))
+    event_type: Mapped[str] = mapped_column(String(80), default="")
+    # processed | duplicate_ignored (row nahi banti) | quarantined (amount/
+    # currency mismatch, GAP-004) | ignored_terminal_state | ignored_unknown_order
+    processing_status: Mapped[str] = mapped_column(String(40), default="processed")
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+# ---------------------------------------------------------------- Phase 9
+class ReportReason(str, enum.Enum):
+    harassment = "harassment"
+    spam = "spam"
+    fraud = "fraud"
+    no_show_pattern = "no_show_pattern"
+    payment_issue = "payment_issue"
+    safety = "safety"
+    other = "other"
+
+
+class ReportStatus(str, enum.Enum):
+    open = "open"
+    reviewed = "reviewed"
+    dismissed = "dismissed"
+    actioned = "actioned"
+
+
+class UserReport(Base):
+    """User report (Phase 9 safety). Admin queue me jaata hai."""
+    __tablename__ = "user_reports"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    reporter_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    reported_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    match_id: Mapped[str | None] = mapped_column(ForeignKey("matches.id"), nullable=True)
+    shift_id: Mapped[str | None] = mapped_column(ForeignKey("shifts.id"), nullable=True)
+    reason: Mapped[ReportReason] = mapped_column(Enum(ReportReason))
+    description: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[ReportStatus] = mapped_column(Enum(ReportStatus), default=ReportStatus.open, index=True)
+    resolution: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class UserBlock(Base):
+    """Block (Phase 9): either direction me chat/swipe/accept/feed band."""
+    __tablename__ = "user_blocks"
+    __table_args__ = (UniqueConstraint("blocker_id", "blocked_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    blocker_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    blocked_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class DeviceToken(Base):
+    """Push device token (Phase 9). Same token multiple users par ho sakta
+    hai (shared device = fraud signal); row per (user, token)."""
+    __tablename__ = "device_tokens"
+    __table_args__ = (UniqueConstraint("user_id", "token"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    token: Mapped[str] = mapped_column(String(512), index=True)
+    platform: Mapped[str] = mapped_column(String(20), default="android")
+    failure_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class PlatformConfig(Base):
+    """Admin key-value settings (Phase 9). Known keys app.platform_config me."""
+    __tablename__ = "platform_config"
+
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[object] = mapped_column(JSON, nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)

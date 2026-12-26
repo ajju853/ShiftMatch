@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..database import get_db
-from ..models import OtpCode, RefreshToken, User
-from ..schemas import OtpRequest, OtpRequestOut, OtpVerify, RefreshIn, TokenOut
+from ..models import OtpCode, RefreshToken, Role, User
+from ..schemas import (OtpRequest, OtpRequestOut, OtpVerify, RefreshIn,
+                       SimpleMessageOut, TokenOut)
 from ..security import decode_token, generate_otp, hash_value, make_access_token, make_refresh_token
 from ..services import send_otp_sms, to_user_out
 
@@ -47,9 +48,12 @@ def request_otp(body: OtpRequest, db: Session = Depends(get_db)):
     ))
     db.commit()
     send_otp_sms(body.phone, code)
+    from ..sms import is_dev_sms
     return OtpRequestOut(
         message="OTP sent",
-        dev_otp=code if settings.is_dev and not settings.msg91_api_key else None,
+        # dev_otp sirf dev SMS adapter par (Phase 9): MSG91 configured ho
+        # to OTP response me kabhi nahi aata.
+        dev_otp=code if settings.is_dev and is_dev_sms() else None,
     )
 
 
@@ -71,9 +75,16 @@ def verify_otp(body: OtpVerify, db: Session = Depends(get_db)):
 
     user = db.scalar(select(User).where(User.phone == body.phone))
     is_new = user is None
+    if user is not None and user.deleted_at is not None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This account was deleted")
+    if user is not None and user.is_suspended:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Account suspended. Contact support.")
     if is_new:
         if body.role is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "role (worker|employer) is required for a new user")
+        if body.role == Role.admin and body.phone != settings.admin_phone:
+            # Admin khud register nahi hota; seed/ADMIN_PHONE se banta hai.
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin accounts are created by the platform only")
         user = User(phone=body.phone, role=body.role)
         db.add(user)
         db.flush()
@@ -92,14 +103,16 @@ def refresh(body: RefreshIn, db: Session = Depends(get_db)):
     if stored is None or stored.revoked or _aware(stored.expires_at) < datetime.now(timezone.utc):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Refresh token revoked or expired")
     user = db.get(User, payload["sub"])
-    if user is None:
+    if user is None or user.deleted_at is not None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found")
+    if user.is_suspended:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Account suspended. Contact support.")
     stored.revoked = True  # rotation: purana token ek hi baar chalega
     db.commit()
     return _issue_tokens(db, user, False)
 
 
-@router.post("/logout")
+@router.post("/logout", response_model=SimpleMessageOut)
 def logout(body: RefreshIn, db: Session = Depends(get_db)):
     payload = decode_token(body.refresh_token, "refresh")
     if payload is not None:
