@@ -1,8 +1,8 @@
-import threading
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from ..config import get_settings
@@ -14,6 +14,7 @@ from ..errors import (BOOKING_INVALID_STATE, CANCELLATION_REASON_REQUIRED,
                       SHIFT_PAUSED, USER_BLOCKED, VALIDATION_ERROR,
                       WORKER_UNAVAILABLE, ApiException)
 from ..geo import coarse_coord
+from ..locking import booking_lock, booking_serialized
 from ..platform_config import attendance_contest_hours as config_contest_hours
 from ..platform_config import fee_per_filled_shift as config_fee
 from ..safety import is_blocked_pair
@@ -47,9 +48,10 @@ def _to_out(db: Session, match: Match, viewer: User | None = None) -> MatchOut:
     return to_match_out(db, match, viewer)
 
 
-# Accept ka critical section: single-process me lock, Postgres me shift row
-# par SELECT ... FOR UPDATE (neeche). Dono milkar slots overshoot rok te hain.
-_accept_lock = threading.Lock()
+# Booking lifecycle critical section: app.locking.booking_lock (single
+# process) + Postgres SELECT ... FOR UPDATE on the shift row in
+# accept/bulk-accept. Phase 11: cancel/attendance/check-in/etc. share it.
+_accept_lock = booking_lock
 
 
 # Promotion logic services.promote_standby me hai (GAP-003 guards ke saath);
@@ -60,7 +62,7 @@ _promote_standby = promote_standby
 @router.get("/mine", response_model=list[MatchOut])
 def my_matches(response: Response,
                limit: int = Query(default=100, ge=1, le=500),
-               offset: int = Query(default=0, ge=0),
+               offset: int = Query(default=0, ge=0, le=1_000_000),
                user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     column = Match.worker_id if user.role == Role.worker else Match.employer_id
     total = db.scalar(select(func.count(Match.id)).where(column == user.id)) or 0
@@ -78,6 +80,7 @@ def my_matches(response: Response,
 
 
 @router.post("/{match_id}/accept", response_model=MatchOut)
+@booking_serialized
 def accept(match_id: str, employer: User = Depends(require_role(Role.employer)),
            db: Session = Depends(get_db)):
     """Accept karo. Slots full -> standby. Worker ka overlapping confirmed
@@ -137,6 +140,7 @@ def accept(match_id: str, employer: User = Depends(require_role(Role.employer)),
 
 
 @router.post("/{match_id}/reject", response_model=MatchOut)
+@booking_serialized
 def reject(match_id: str, employer: User = Depends(require_role(Role.employer)),
            db: Session = Depends(get_db)):
     match = _get_match(db, match_id)
@@ -161,6 +165,7 @@ def reject(match_id: str, employer: User = Depends(require_role(Role.employer)),
 
 
 @router.post("/{match_id}/reconfirm", response_model=MatchOut)
+@booking_serialized
 def reconfirm(match_id: str, worker: User = Depends(require_role(Role.worker)),
               db: Session = Depends(get_db)):
     """Worker shift se pehle 'main aa raha hoon' confirm karta hai. Window: shift se 3 din pehle se shift wale din tak."""
@@ -182,6 +187,7 @@ def reconfirm(match_id: str, worker: User = Depends(require_role(Role.worker)),
 
 
 @router.post("/{match_id}/cancel", response_model=MatchOut)
+@booking_serialized
 def cancel(match_id: str, body: CancelIn, user: User = Depends(get_current_user),
            db: Session = Depends(get_db)):
     """Match cancel (GAP-005 policy):
@@ -237,6 +243,7 @@ def cancel(match_id: str, body: CancelIn, user: User = Depends(get_current_user)
 
 
 @router.post("/{match_id}/attendance", response_model=MatchOut)
+@booking_serialized
 def attendance(match_id: str, body: AttendanceIn,
                employer: User = Depends(require_role(Role.employer)), db: Session = Depends(get_db)):
     """Employer shift wale din ya uske baad batata hai worker aaya ya nahi.
@@ -289,6 +296,7 @@ def attendance(match_id: str, body: AttendanceIn,
 
 @router.post("/{match_id}/attendance/contest", response_model=DisputeOut,
              status_code=status.HTTP_201_CREATED)
+@booking_serialized
 def contest_attendance(match_id: str, body: AttendanceContestIn,
                        worker: User = Depends(require_role(Role.worker)),
                        db: Session = Depends(get_db)):
@@ -326,7 +334,13 @@ def contest_attendance(match_id: str, body: AttendanceContestIn,
         subject=f"Attendance contest: {match.status.value} marked",
         description=body.description or "")
     db.add(dispute)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # Partial unique index: one open attendance contest per match.
+        db.rollback()
+        raise ApiException(status.HTTP_409_CONFLICT, BOOKING_INVALID_STATE,
+                           "An attendance contest is already open for this match")
     if fee is not None:
         hold_fee(db, fee)
         # Pending invoice void hua ho to baaki owed fees naye invoice me
@@ -345,6 +359,7 @@ def contest_attendance(match_id: str, body: AttendanceContestIn,
 
 
 @router.post("/{match_id}/rating", response_model=RatingOut, status_code=status.HTTP_201_CREATED)
+@booking_serialized
 def rate(match_id: str, body: RatingIn, user: User = Depends(get_current_user),
          db: Session = Depends(get_db)):
     match = _get_match(db, match_id)
@@ -358,7 +373,12 @@ def rate(match_id: str, body: RatingIn, user: User = Depends(get_current_user),
     rating = Rating(match_id=match.id, rater_id=user.id, ratee_id=ratee_id,
                     stars=body.stars, comment=body.comment)
     db.add(rating)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "You already rated this shift")
     db.refresh(rating)
     return RatingOut(id=rating.id, match_id=rating.match_id, rater_id=rating.rater_id,
                      ratee_id=rating.ratee_id, stars=rating.stars,
@@ -367,6 +387,7 @@ def rate(match_id: str, body: RatingIn, user: User = Depends(get_current_user),
 
 # ---------------------------------------------------------------- Phase 9
 @router.post("/{match_id}/check-in", response_model=MatchOut)
+@booking_serialized
 def check_in(match_id: str, body: CheckInIn,
              worker: User = Depends(require_role(Role.worker)),
              db: Session = Depends(get_db)):
@@ -410,6 +431,7 @@ def check_in(match_id: str, body: CheckInIn,
 
 
 @router.post("/{match_id}/check-out", response_model=MatchOut)
+@booking_serialized
 def check_out(match_id: str, worker: User = Depends(require_role(Role.worker)),
               db: Session = Depends(get_db)):
     match = _get_match(db, match_id)
@@ -436,6 +458,7 @@ def check_out(match_id: str, worker: User = Depends(require_role(Role.worker)),
 
 
 @bulk_router.post("/{shift_id}/bulk-accept", response_model=BulkAcceptOut)
+@booking_serialized
 def bulk_accept(shift_id: str, body: BulkAcceptIn,
                 employer: User = Depends(require_role(Role.employer)),
                 db: Session = Depends(get_db)):

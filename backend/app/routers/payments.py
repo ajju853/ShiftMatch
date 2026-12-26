@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -20,7 +21,8 @@ from ..models import (Fee, FeeStatus, Invoice, InvoiceStatus, Payment,
 from ..notify import create_notification
 from ..services import group_loose_fees_into_invoice, invoice_payable_inr
 from ..payments import get_payment_provider
-from ..errors import PAYMENT_VERIFICATION_FAILED, ApiException
+from ..errors import (PAYMENT_VERIFICATION_FAILED,
+                      PROVIDER_UNAVAILABLE, ApiException)
 from ..schemas import (InvoiceOut, PayInitiateIn, PayInitiateOut,
                        RefundRequestIn, WebhookOut)
 
@@ -115,7 +117,15 @@ def initiate_payment(invoice_id: str, body: PayInitiateIn | None = None,
                 taxable_amount_inr=invoice.amount_inr,
                 gst_amount_inr=invoice.gst_amount_inr or 0)
     payable = invoice_payable_inr(invoice)  # fee + GST (Phase 9)
-    order = provider.create_order(payable, receipt=f"invoice_{invoice.id[:8]}")
+    try:
+        order = provider.create_order(payable, receipt=f"invoice_{invoice.id[:8]}")
+    except Exception:
+        # Provider timeout/down: invoice untouched, safe to retry (502,
+        # not a 500 that looks like our bug). Phase 11 failure injection.
+        logger.exception("payment provider create_order failed invoice=%s",
+                         invoice.id)
+        raise ApiException(status.HTTP_502_BAD_GATEWAY, PROVIDER_UNAVAILABLE,
+                           "Payment provider is unavailable; please retry")
     invoice.provider = provider.name
     invoice.provider_order_id = order["id"]
     invoice.status = InvoiceStatus.pending
@@ -127,7 +137,29 @@ def initiate_payment(invoice_id: str, body: PayInitiateIn | None = None,
                    provider_order_id=order["id"], amount_inr=payable,
                    status=PaymentStatus.pending, idempotency_key=idem_key,
                    raw={"order": order}))
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Parallel initiate with the same idempotency key: return the
+        # winner's order instead of 500ing (unique idempotency_key).
+        db.rollback()
+        existing = db.scalar(select(Payment).where(
+            Payment.idempotency_key == idem_key)) if idem_key else None
+        if existing is None:
+            raise
+        if existing.invoice_id != invoice.id:
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                "Idempotency key already used for another invoice")
+        invoice = db.get(Invoice, invoice.id)
+        return PayInitiateOut(
+            invoice_id=invoice.id, provider=provider.name,
+            provider_order_id=existing.provider_order_id,
+            amount_inr=existing.amount_inr,
+            amount_paise=existing.amount_inr * 100,
+            status=invoice.status, key_id=provider.key_id,
+            sandbox=provider.sandbox,
+            taxable_amount_inr=invoice.amount_inr,
+            gst_amount_inr=invoice.gst_amount_inr or 0)
     return PayInitiateOut(
         invoice_id=invoice.id, provider=provider.name, provider_order_id=order["id"],
         amount_inr=payable, amount_paise=order["amount"],
@@ -184,7 +216,13 @@ async def razorpay_webhook(request: Request,
     event_row = WebhookEvent(provider=provider.name, event_id=event_id,
                              event_type=event_type, payload=payload)
     db.add(event_row)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # Parallel duplicate delivery: the other request is processing
+        # (or processed) this exact event -- idempotent ignore, no 500.
+        db.rollback()
+        return {"status": "duplicate_ignored", "event_id": event_id}
 
     order_id = entity.get("order_id")
     # Invoice current order se, ya purane payment row se (retry ke baad purane

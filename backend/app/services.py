@@ -24,7 +24,13 @@ def send_otp_sms(phone: str, code: str) -> bool:
     """OTP SMS via provider abstraction (Phase 9): dev adapter logs,
     MSG91 adapter sends only when env-configured. See app.sms."""
     from .sms import get_sms_provider
-    return get_sms_provider().send_otp(phone, code)
+    try:
+        return get_sms_provider().send_otp(phone, code)
+    except Exception:
+        import logging
+        logging.getLogger("shiftmatch.sms").exception(
+            "SMS provider crashed for %s", phone)
+        return False
 
 
 # ---------------------------------------------------------------- Stats

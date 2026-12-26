@@ -12,7 +12,8 @@ from ..models import (CancellationReason, Match, MatchStatus, RefreshToken, Role
                       User, WorkerAvailability)
 from ..notify import create_notification
 from ..services import promote_standby, record_cancellation, renumber_standby
-from ..errors import VALIDATION_ERROR, ApiException
+from ..errors import PROVIDER_UNAVAILABLE, VALIDATION_ERROR, ApiException
+from ..locking import booking_serialized
 from ..ratelimit import check_rate_limit
 from ..schemas import (AvailabilityIn, AvailabilityWindow, ProfilePatch,
                        SimpleMessageOut, UserOut)
@@ -75,6 +76,10 @@ def put_availability(body: AvailabilityIn, worker: User = Depends(require_role(R
         if w.weekday is None and w.date is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 "Each window needs a weekday (0-6) or a specific date")
+        if w.weekday is not None and w.date is not None:
+            # Ambiguous window (Phase 11 fuzz): exactly one, never both.
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "Each window needs exactly one of weekday (0-6) or a specific date, not both")
     db.execute(delete(WorkerAvailability).where(WorkerAvailability.worker_id == worker.id))
     for w in body.windows:
         db.add(WorkerAvailability(worker_id=worker.id, weekday=w.weekday, date=w.date,
@@ -101,13 +106,18 @@ async def upload_photo(file: UploadFile = File(...),
     except ValueError:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             "Photo content does not match its file type")
-    user.photo_url = get_storage().save(user.id, file.content_type, data)
+    try:
+        user.photo_url = get_storage().save(user.id, file.content_type, data)
+    except Exception:
+        raise ApiException(status.HTTP_502_BAD_GATEWAY, PROVIDER_UNAVAILABLE,
+                           "Photo storage is unavailable; please retry")
     db.commit()
     db.refresh(user)
     return to_user_out(db, user)
 
 
 @router.delete("/me", response_model=SimpleMessageOut)
+@booking_serialized
 def delete_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Account deletion: PII anonymize, future matches cancel, saare tokens revoke.
 

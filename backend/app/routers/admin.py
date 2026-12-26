@@ -9,6 +9,7 @@ from ..database import get_db
 from ..deps import require_admin
 from ..config import get_settings
 from ..errors import (CANCELLATION_REASON_REQUIRED, FEE_NOT_WAIVABLE,
+                      PROVIDER_UNAVAILABLE,
                       VALIDATION_ERROR, ApiException)
 from ..models import (AuditLog, CancellationReason, DeviceToken, Dispute,
                       DisputeStatus, Fee, FeeStatus, Invoice, InvoiceStatus,
@@ -16,6 +17,7 @@ from ..models import (AuditLog, CancellationReason, DeviceToken, Dispute,
                       Role, Shift, ShiftStatus, Swipe, SwipeAction, User,
                       UserReport)
 from ..platform_config import all_config, fee_per_filled_shift, validate_config_value
+from ..locking import booking_serialized
 from ..notify import create_notification
 from ..schemas import (AdminMetricsOut, AdminUserOut, AuditLogOut, DisputeOut,
                        DisputeResolveIn, FeeOut, FeeWaiveIn, FraudRiskOut,
@@ -143,15 +145,18 @@ def metrics(include_seed: bool = False,
 @router.get("/users", response_model=list[AdminUserOut])
 def list_users(response: Response, role: Role | None = None, search: str | None = None,
                limit: int = Query(default=100, ge=1, le=500),
-               offset: int = Query(default=0, ge=0),
+               offset: int = Query(default=0, ge=0, le=1_000_000),
                admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     stmt = select(User)
     if role:
         stmt = stmt.where(User.role == role)
     if search:
-        like = f"%{search}%"
-        stmt = stmt.where(or_(User.name.ilike(like), User.phone.ilike(like),
-                              User.business_name.ilike(like)))
+        escaped = (search.replace("\\", "\\\\")
+                   .replace("%", "\\%").replace("_", "\\_"))
+        like = f"%{escaped}%"
+        stmt = stmt.where(or_(User.name.ilike(like, escape="\\"),
+                              User.phone.ilike(like, escape="\\"),
+                              User.business_name.ilike(like, escape="\\")))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     users = db.scalars(stmt.order_by(User.created_at.desc()).limit(limit).offset(offset)).all()
     response.headers["X-Total-Count"] = str(total)
@@ -214,7 +219,7 @@ def verify_employer(user_id: str, admin: User = Depends(require_admin),
 def list_shifts(response: Response,
                 status_filter: ShiftStatus | None = Query(default=None, alias="status"),
                 limit: int = Query(default=100, ge=1, le=500),
-                offset: int = Query(default=0, ge=0),
+                offset: int = Query(default=0, ge=0, le=1_000_000),
                 admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     stmt = select(Shift)
     if status_filter:
@@ -228,6 +233,7 @@ def list_shifts(response: Response,
 
 
 @router.post("/shifts/{shift_id}/moderate", response_model=ShiftOut)
+@booking_serialized
 def moderate_shift(shift_id: str, body: ModerateShiftIn,
                    admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     shift = db.get(Shift, shift_id)
@@ -299,7 +305,7 @@ def moderate_shift(shift_id: str, body: ModerateShiftIn,
 def list_disputes(response: Response,
                   status_filter: DisputeStatus | None = Query(default=None, alias="status"),
                   limit: int = Query(default=100, ge=1, le=500),
-                  offset: int = Query(default=0, ge=0),
+                  offset: int = Query(default=0, ge=0, le=1_000_000),
                   admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     stmt = select(Dispute)
     if status_filter:
@@ -312,6 +318,7 @@ def list_disputes(response: Response,
 
 
 @router.post("/disputes/{dispute_id}/resolve", response_model=DisputeOut)
+@booking_serialized
 def resolve_dispute(dispute_id: str, body: DisputeResolveIn,
                     admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     """Dispute resolve. Attendance contest (GAP-006) par held fee ka faisla
@@ -394,7 +401,7 @@ def resolve_dispute(dispute_id: str, body: DisputeResolveIn,
 def list_fees(response: Response,
               status_filter: FeeStatus | None = Query(default=None, alias="status"),
               limit: int = Query(default=100, ge=1, le=500),
-              offset: int = Query(default=0, ge=0),
+              offset: int = Query(default=0, ge=0, le=1_000_000),
               admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     stmt = select(Fee)
     if status_filter:
@@ -409,6 +416,7 @@ def list_fees(response: Response,
 
 
 @router.post("/fees/{fee_id}/waive", response_model=FeeOut)
+@booking_serialized
 def waive_fee(fee_id: str, body: FeeWaiveIn,
               admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     """Admin fee waive (GAP-006): reason zaroori, audit log banta hai,
@@ -447,7 +455,7 @@ def waive_fee(fee_id: str, body: FeeWaiveIn,
 
 @router.get("/audit-logs", response_model=list[AuditLogOut])
 def audit_logs(response: Response, limit: int = Query(default=100, ge=1, le=500),
-               offset: int = Query(default=0, ge=0),
+               offset: int = Query(default=0, ge=0, le=1_000_000),
                admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     total = db.scalar(select(func.count(AuditLog.id))) or 0
     rows = db.scalars(select(AuditLog).order_by(AuditLog.created_at.desc())
@@ -462,7 +470,7 @@ def audit_logs(response: Response, limit: int = Query(default=100, ge=1, le=500)
 def list_invoices(response: Response,
                   status_filter: InvoiceStatus | None = Query(default=None, alias="status"),
                   limit: int = Query(default=100, ge=1, le=500),
-                  offset: int = Query(default=0, ge=0),
+                  offset: int = Query(default=0, ge=0, le=1_000_000),
                   admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     from .payments import invoices_to_out
     stmt = select(Invoice)
@@ -510,8 +518,14 @@ def process_refund(invoice_id: str, admin: User = Depends(require_admin),
     payment = db.scalar(select(Payment).where(
         Payment.invoice_id == invoice.id, Payment.status == PaymentStatus.paid)
         .order_by(Payment.created_at.desc()))
-    result = get_payment_provider().refund(
-        payment.provider_payment_id if payment else None, invoice.amount_inr)
+    try:
+        result = get_payment_provider().refund(
+            payment.provider_payment_id if payment else None,
+            invoice.amount_inr)
+    except Exception:
+        # Provider down: invoice stays refund_approved for retry (502).
+        raise ApiException(status.HTTP_502_BAD_GATEWAY, PROVIDER_UNAVAILABLE,
+                           "Payment provider is unavailable; please retry")
     invoice.status = InvoiceStatus.refunded
     if payment:
         payment.status = PaymentStatus.refunded
@@ -531,7 +545,7 @@ def process_refund(invoice_id: str, admin: User = Depends(require_admin),
 def list_reports(response: Response,
                  status_filter: ReportStatus | None = Query(default=None, alias="status"),
                  limit: int = Query(default=100, ge=1, le=500),
-                 offset: int = Query(default=0, ge=0),
+                 offset: int = Query(default=0, ge=0, le=1_000_000),
                  admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     from .safety import report_to_out
     stmt = select(UserReport)

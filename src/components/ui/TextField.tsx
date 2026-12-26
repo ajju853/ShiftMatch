@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   KeyboardTypeOptions,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -130,13 +131,13 @@ export const SearchInput: React.FC<SearchInputProps> = ({
         onBlur={() => setFocused(false)}
       />
       {value ? (
-        <Text
+        <Pressable
           accessibilityRole="button"
           accessibilityLabel="Search saaf karo"
-          onPress={() => onChangeText('')}
-          style={styles.clearText}>
-          Saaf karo
-        </Text>
+          hitSlop={8}
+          onPress={() => onChangeText('')}>
+          <Text style={styles.clearText}>Saaf karo</Text>
+        </Pressable>
       ) : null}
     </View>
   );

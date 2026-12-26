@@ -9,6 +9,7 @@ from ..errors import (CANCELLATION_REASON_REQUIRED, PAY_DECREASE_NOT_ALLOWED,
                       SHIFT_PAUSED, SHIFT_SCHEDULE_LOCKED, SLOTS_BELOW_FILLED,
                       USER_BLOCKED, VALIDATION_ERROR, ApiException)
 from ..geo import distance_to_area_km
+from ..locking import booking_serialized
 from ..safety import blocked_counterpart_ids, is_blocked_pair
 from ..models import (CancellationReason, Match, MatchStatus, Role, Shift,
                       ShiftCategory, ShiftStatus, Swipe, SwipeAction, User)
@@ -60,7 +61,7 @@ def worker_feed(
     lat: float | None = Query(default=None, ge=-90, le=90),
     lng: float | None = Query(default=None, ge=-180, le=180),
     limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=1_000_000),
     worker: User = Depends(require_role(Role.worker)),
     db: Session = Depends(get_db),
 ):
@@ -81,7 +82,8 @@ def worker_feed(
     if category:
         stmt = stmt.where(Shift.category == category)
     if area:
-        stmt = stmt.where(Shift.area.ilike(f"%{area}%"))
+        escaped = area.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        stmt = stmt.where(Shift.area.ilike(f"%{escaped}%", escape="\\"))
     # Aaj ki jo shift IST me khatm ho chuki, woh feed me nahi (GAP-001)
     shifts = [sh for sh in db.scalars(stmt).all() if not is_shift_over(sh)]
     rate = user_stats(db, worker)["show_up_rate"]  # once, not per shift (G11)
@@ -100,7 +102,7 @@ def worker_feed(
 @router.get("/mine", response_model=list[ShiftOut])
 def my_shifts(response: Response,
               limit: int = Query(default=100, ge=1, le=500),
-              offset: int = Query(default=0, ge=0),
+              offset: int = Query(default=0, ge=0, le=1_000_000),
               employer: User = Depends(require_role(Role.employer)),
               db: Session = Depends(get_db)):
     total = db.scalar(select(func.count(Shift.id))
@@ -142,6 +144,7 @@ _NON_NULLABLE = {"title", "category", "date", "start_time", "end_time",
 
 
 @router.patch("/{shift_id}", response_model=ShiftOut)
+@booking_serialized
 def patch_shift(shift_id: str, body: ShiftPatch,
                 employer: User = Depends(require_role(Role.employer)), db: Session = Depends(get_db)):
     """Guarded shift edit (GAP-002). Rules (docs/API_CONTRACT.md me bhi):
@@ -249,6 +252,7 @@ def patch_shift(shift_id: str, body: ShiftPatch,
 
 
 @router.post("/{shift_id}/pause", response_model=ShiftOut)
+@booking_serialized
 def pause_shift(shift_id: str, employer: User = Depends(require_role(Role.employer)),
                 db: Session = Depends(get_db)):
     """Shift pause (Phase 9): feed/swipe/accept band, existing applications
@@ -276,6 +280,7 @@ def pause_shift(shift_id: str, employer: User = Depends(require_role(Role.employ
 
 
 @router.post("/{shift_id}/resume", response_model=ShiftOut)
+@booking_serialized
 def resume_shift(shift_id: str, employer: User = Depends(require_role(Role.employer)),
                  db: Session = Depends(get_db)):
     shift = _get_shift(db, shift_id)
@@ -300,6 +305,7 @@ def resume_shift(shift_id: str, employer: User = Depends(require_role(Role.emplo
 
 
 @router.post("/{shift_id}/cancel", response_model=ShiftOut)
+@booking_serialized
 def cancel_shift(shift_id: str, body: CancelIn,
                  employer: User = Depends(require_role(Role.employer)),
                  db: Session = Depends(get_db)):
@@ -358,6 +364,7 @@ def cancel_shift(shift_id: str, body: CancelIn,
 
 
 @router.post("/{shift_id}/swipe", response_model=SwipeOut)
+@booking_serialized
 def swipe(shift_id: str, body: SwipeIn, worker: User = Depends(require_role(Role.worker)),
           db: Session = Depends(get_db)):
     check_rate_limit("swipe", worker.id)
@@ -434,7 +441,7 @@ def swipe(shift_id: str, body: SwipeIn, worker: User = Depends(require_role(Role
 @router.get("/{shift_id}/candidates", response_model=list[CandidateOut])
 def candidates(shift_id: str, response: Response,
                limit: int = Query(default=100, ge=1, le=500),
-               offset: int = Query(default=0, ge=0),
+               offset: int = Query(default=0, ge=0, le=1_000_000),
                employer: User = Depends(require_role(Role.employer)),
                db: Session = Depends(get_db)):
     """Candidates with pre-match public worker profile only: no phone, no

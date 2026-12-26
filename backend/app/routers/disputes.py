@@ -41,7 +41,7 @@ def create_dispute(body: DisputeIn, user: User = Depends(get_current_user),
 @router.get("/mine", response_model=list[DisputeOut])
 def my_disputes(response: Response,
                 limit: int = Query(default=100, ge=1, le=500),
-                offset: int = Query(default=0, ge=0),
+                offset: int = Query(default=0, ge=0, le=1_000_000),
                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     total = db.scalar(select(func.count(Dispute.id))
                       .where(Dispute.reporter_id == user.id)) or 0

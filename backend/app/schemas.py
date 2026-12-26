@@ -1,8 +1,10 @@
 import re
 from datetime import date, datetime, time
 from datetime import date as _date
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (BaseModel, ConfigDict, Field, StrictBool, StrictInt,
+                      field_validator)
 
 from .models import (CancellationReason, DisputeStatus, InvoiceStatus, MatchStatus,
                      ReportReason, ReportStatus, Role, ShiftCategory, ShiftStatus,
@@ -25,8 +27,34 @@ PHONE_RE = re.compile(r"^\+91[6-9]\d{9}$")
 
 
 class StrictModel(BaseModel):
-    """Input DTO base: unknown fields are rejected (422), never ignored (G9)."""
+    """Input DTO base: unknown fields are rejected (422), never ignored (G9).
+
+    Phase 11 fuzzing: numeric/bool inputs are StrictInt/StrictBool so
+    "1500", 1500.0, "yes" and 1 are rejected instead of silently coerced;
+    free-text fields are length-bounded and blank-after-strip rejected.
+    """
     model_config = ConfigDict(extra="forbid")
+
+
+# Bounded string-list types (skills/languages): count + item length capped
+SkillList = Annotated[list[Annotated[str, Field(min_length=1, max_length=40)]],
+                      Field(max_length=20)]
+LanguageList = Annotated[list[Annotated[str, Field(min_length=1, max_length=30)]],
+                         Field(max_length=20)]
+
+
+def _non_blank(v):
+    if isinstance(v, str):
+        v = v.strip()
+        if not v:
+            raise ValueError("must not be blank")
+    return v
+
+
+def _reject_str_number(v):
+    if isinstance(v, (str, bool)):
+        raise ValueError("must be a number, not a string/boolean")
+    return v
 
 
 def _validate_phone(v: str) -> str:
@@ -97,19 +125,21 @@ class ProfilePatch(StrictModel):
     name: str | None = Field(default=None, max_length=120)
     city: str | None = Field(default=None, max_length=80)
     area: str | None = Field(default=None, max_length=120)
-    skills: list[str] | None = None
-    languages: list[str] | None = None
-    expected_day_rate_inr: int | None = Field(default=None, ge=0, le=100000)
+    skills: SkillList | None = None
+    languages: LanguageList | None = None
+    expected_day_rate_inr: StrictInt | None = Field(default=None, ge=0, le=100000)
     business_name: str | None = Field(default=None, max_length=160)
     business_type: str | None = Field(default=None, max_length=60)
     gstin: str | None = Field(default=None, max_length=15)
     _gstin = field_validator("gstin")(_validate_gstin)
+    _non_blank = field_validator("name", "city", "area", "business_name",
+                                 mode="before")(_non_blank)
 
 
 class ShiftCreate(StrictModel):
     title: str = Field(min_length=3, max_length=160)
     category: ShiftCategory
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=2000)
     date: date
     start_time: time
     end_time: time
@@ -117,10 +147,12 @@ class ShiftCreate(StrictModel):
     area: str = Field(min_length=2, max_length=120)
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
-    pay_inr: int = Field(ge=100, le=100000)
-    slots: int = Field(default=1, ge=1, le=500)
-    required_skills: list[str] = []
+    pay_inr: StrictInt = Field(ge=100, le=100000)
+    slots: StrictInt = Field(default=1, ge=1, le=500)
+    required_skills: SkillList = []
     language: str | None = Field(default=None, max_length=40)
+    _coords = field_validator("lat", "lng", mode="before")(_reject_str_number)
+    _non_blank = field_validator("title", "city", "area", mode="before")(_non_blank)
 
 
 class ShiftPatch(StrictModel):
@@ -129,7 +161,7 @@ class ShiftPatch(StrictModel):
     slots filled se neeche nahi, cancelled/hidden/past shift immutable."""
     title: str | None = Field(default=None, min_length=3, max_length=160)
     category: ShiftCategory | None = None
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=2000)
     date: _date | None = None
     start_time: time | None = None
     end_time: time | None = None
@@ -137,10 +169,11 @@ class ShiftPatch(StrictModel):
     area: str | None = Field(default=None, min_length=2, max_length=120)
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
-    pay_inr: int | None = Field(default=None, ge=100, le=100000)
-    slots: int | None = Field(default=None, ge=1, le=500)
-    required_skills: list[str] | None = None
+    pay_inr: StrictInt | None = Field(default=None, ge=100, le=100000)
+    slots: StrictInt | None = Field(default=None, ge=1, le=500)
+    required_skills: SkillList | None = None
     language: str | None = Field(default=None, max_length=40)
+    _coords = field_validator("lat", "lng", mode="before")(_reject_str_number)
 
 
 class CancelIn(StrictModel):
@@ -257,7 +290,7 @@ class MatchOut(BaseModel):
 
 
 class AttendanceIn(StrictModel):
-    attended: bool
+    attended: StrictBool
 
 
 class AttendanceContestIn(StrictModel):
@@ -271,6 +304,7 @@ class FeeWaiveIn(StrictModel):
 
 class MessageIn(StrictModel):
     body: str = Field(min_length=1, max_length=2000)
+    _non_blank = field_validator("body", mode="before")(_non_blank)
     client_msg_id: str | None = Field(default=None, max_length=80)
 
 
@@ -303,7 +337,7 @@ class FeesSummaryOut(BaseModel):
 
 
 class RatingIn(StrictModel):
-    stars: int = Field(ge=1, le=5)
+    stars: StrictInt = Field(ge=1, le=5)
     comment: str | None = Field(default=None, max_length=1000)
 
 
@@ -340,19 +374,20 @@ class NotificationPrefsOut(BaseModel):
 
 
 class NotificationPrefsPatch(StrictModel):
-    push_enabled: bool | None = None
-    new_candidate: bool | None = None
-    match_updates: bool | None = None
-    reminders: bool | None = None
-    fee_alerts: bool | None = None
-    dispute_alerts: bool | None = None
+    push_enabled: StrictBool | None = None
+    new_candidate: StrictBool | None = None
+    match_updates: StrictBool | None = None
+    reminders: StrictBool | None = None
+    fee_alerts: StrictBool | None = None
+    dispute_alerts: StrictBool | None = None
 
 
 class AvailabilityWindow(StrictModel):
-    weekday: int | None = Field(default=None, ge=0, le=6)  # 0=Mon .. 6=Sun
+    weekday: StrictInt | None = Field(default=None, ge=0, le=6)  # 0=Mon .. 6=Sun
     date: _date | None = None
     start_time: time
     end_time: time
+
 
 
 class AvailabilityIn(StrictModel):
@@ -363,6 +398,7 @@ class DisputeIn(StrictModel):
     match_id: str | None = None
     shift_id: str | None = None
     subject: str = Field(min_length=3, max_length=160)
+    _non_blank = field_validator("subject", mode="before")(_non_blank)
     description: str = Field(default="", max_length=2000)
 
 
@@ -390,7 +426,7 @@ class DisputeResolveIn(StrictModel):
     # rejected par bhi owed). "waive_fee" sirf resolved par.
     fee_action: str | None = Field(default=None, pattern="^(uphold_fee|waive_fee)$")
     # Attendance record sudhaarna ho to: True=attended, False=no_show.
-    corrected_attendance: bool | None = None
+    corrected_attendance: StrictBool | None = None
 
 
 class ModerateShiftIn(StrictModel):
@@ -564,7 +600,8 @@ class CheckInIn(StrictModel):
     # Coarse location optional; lat/lng tabhi jab consent=True.
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
-    location_consent: bool = False
+    location_consent: StrictBool = False
+    _coords = field_validator("lat", "lng", mode="before")(_reject_str_number)
 
 
 class BulkAcceptIn(StrictModel):
@@ -586,7 +623,7 @@ class PlatformConfigOut(BaseModel):
 
 
 class PlatformConfigIn(StrictModel):
-    value: int
+    value: StrictInt
 
 
 class FraudSignalOut(BaseModel):

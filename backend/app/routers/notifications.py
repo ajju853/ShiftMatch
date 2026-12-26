@@ -25,7 +25,7 @@ def _to_out(n: Notification) -> NotificationOut:
 @router.get("", response_model=list[NotificationOut])
 def list_notifications(response: Response,
                        limit: int = Query(default=50, ge=1, le=200),
-                       offset: int = Query(default=0, ge=0),
+                       offset: int = Query(default=0, ge=0, le=1_000_000),
                        user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     total = db.scalar(select(func.count(Notification.id))
                       .where(Notification.user_id == user.id)) or 0

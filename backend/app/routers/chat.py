@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, WebSocket, WebSocketDisconnect, status
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -48,7 +49,7 @@ def _message_out(m: Message) -> MessageOut:
 @router.get("/{match_id}/messages", response_model=list[MessageOut])
 def list_messages(match_id: str, response: Response,
                   limit: int = Query(default=500, ge=1, le=1000),
-                  offset: int = Query(default=0, ge=0),
+                  offset: int = Query(default=0, ge=0, le=1_000_000),
                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _check_chat_access(db, match_id, user.id)
     total = db.scalar(select(func.count(Message.id))
@@ -76,7 +77,18 @@ def send_message(match_id: str, body: MessageIn, user: User = Depends(get_curren
     message = Message(match_id=match_id, sender_id=user.id, body=body.body,
                       client_msg_id=body.client_msg_id)
     db.add(message)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Parallel duplicate send (same client_msg_id): unique constraint
+        # won the race -- return the winner's message, never a 500.
+        db.rollback()
+        existing = db.scalar(select(Message).where(
+            Message.match_id == match_id, Message.sender_id == user.id,
+            Message.client_msg_id == body.client_msg_id))
+        if existing is None:
+            raise
+        return _message_out(existing)
     db.refresh(message)
     return _message_out(message)
 
@@ -129,11 +141,24 @@ async def chat_ws(websocket: WebSocket, match_id: str, token: str = Query(...),
             client_msg_id = None
             try:
                 parsed = json.loads(raw)
-                body = str(parsed.get("body", "")).strip()
+                raw_body = parsed.get("body", "")
                 client_msg_id = parsed.get("client_msg_id")
             except (ValueError, AttributeError):
-                body = raw.strip()
+                raw_body = raw
+            if not isinstance(raw_body, str):
+                await websocket.send_text(json.dumps({"error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "body must be a string"}}))
+                continue
+            body = raw_body.strip()
             if not body:
+                continue
+            if len(body) > 2000:
+                # REST rejects >2000 with 422; WS must not silently
+                # truncate and store a different message (Phase 11).
+                await websocket.send_text(json.dumps({"error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Message too long (max 2000 characters)"}}))
                 continue
             try:
                 check_rate_limit("chat_send", payload["sub"])
@@ -146,7 +171,7 @@ async def chat_ws(websocket: WebSocket, match_id: str, token: str = Query(...),
                     Message.client_msg_id == str(client_msg_id)[:80]))
                 if existing is not None:
                     continue  # duplicate, dobara broadcast nahi
-            message = Message(match_id=match_id, sender_id=payload["sub"], body=body[:2000],
+            message = Message(match_id=match_id, sender_id=payload["sub"], body=body,
                               client_msg_id=str(client_msg_id)[:80] if client_msg_id else None)
             db.add(message)
             db.commit()

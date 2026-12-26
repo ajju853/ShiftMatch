@@ -4,7 +4,9 @@ import uuid
 from datetime import date as _date
 from datetime import datetime, time, timezone
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Enum, Float, ForeignKey, Integer, String, Text, Time, UniqueConstraint
+from sqlalchemy import (JSON, Boolean, CheckConstraint, Date, DateTime, Enum,
+                        Float, ForeignKey, Index, Integer, String, Text, Time,
+                        UniqueConstraint, text)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -84,6 +86,8 @@ class CancellationReason(str, enum.Enum):
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint("expected_day_rate_inr IS NULL OR expected_day_rate_inr >= 0", name="ck_users_expected_rate_nonneg"), CheckConstraint("cancellation_count >= 0 AND late_cancellation_count >= 0", name="ck_users_cancel_counts_nonneg"))
+
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     phone: Mapped[str] = mapped_column(String(15), unique=True, index=True)
@@ -138,6 +142,8 @@ class RefreshToken(Base):
 
 class Shift(Base):
     __tablename__ = "shifts"
+    __table_args__ = (CheckConstraint("pay_inr > 0", name="ck_shifts_pay_positive"), CheckConstraint("slots >= 1", name="ck_shifts_slots_positive"), CheckConstraint("lat IS NULL OR (lat >= -90 AND lat <= 90)", name="ck_shifts_lat_range"), CheckConstraint("lng IS NULL OR (lng >= -180 AND lng <= 180)", name="ck_shifts_lng_range"))
+
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     employer_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
@@ -183,7 +189,12 @@ class Swipe(Base):
 
 class Match(Base):
     __tablename__ = "matches"
-    __table_args__ = (UniqueConstraint("worker_id", "shift_id"),)
+    __table_args__ = (
+        UniqueConstraint("worker_id", "shift_id"),
+        CheckConstraint("score >= 0 AND score <= 100", name="ck_matches_score_range"),
+        CheckConstraint("standby_position IS NULL OR standby_position >= 1",
+                        name="ck_matches_standby_positive"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     shift_id: Mapped[str] = mapped_column(ForeignKey("shifts.id"), index=True)
@@ -232,6 +243,8 @@ class Message(Base):
 class Fee(Base):
     """Employer ki fee ledger entry. V1 me payment gateway nahi, sirf hisaab."""
     __tablename__ = "fees"
+    __table_args__ = (CheckConstraint("amount_inr > 0", name="ck_fees_amount_positive"),)
+
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     match_id: Mapped[str] = mapped_column(ForeignKey("matches.id"), unique=True)
@@ -246,7 +259,10 @@ class Fee(Base):
 
 class Rating(Base):
     __tablename__ = "ratings"
-    __table_args__ = (UniqueConstraint("match_id", "rater_id"),)
+    __table_args__ = (
+        UniqueConstraint("match_id", "rater_id"),
+        CheckConstraint("stars >= 1 AND stars <= 5", name="ck_ratings_stars_range"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     match_id: Mapped[str] = mapped_column(ForeignKey("matches.id"), index=True)
@@ -314,6 +330,10 @@ class NotificationPreference(Base):
 class WorkerAvailability(Base):
     """Worker ke available windows. Ya to weekday (0=Mon..6=Sun, har hafte) ya ek specific date."""
     __tablename__ = "worker_availability"
+    __table_args__ = (
+        CheckConstraint("weekday IS NULL OR (weekday >= 0 AND weekday <= 6)",
+                        name="ck_availability_weekday_range"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     worker_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
@@ -326,6 +346,15 @@ class WorkerAvailability(Base):
 
 class Dispute(Base):
     __tablename__ = "disputes"
+    __table_args__ = (
+        # Phase 11: at most one OPEN attendance contest per match, even
+        # under parallel submits / multiple API processes.
+        Index("uq_disputes_open_contest_per_match", "match_id", unique=True,
+              sqlite_where=text(
+                  "type = 'attendance_contest' AND status = 'open'"),
+              postgresql_where=text(
+                  "type = 'attendance_contest' AND status = 'open'")),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     reporter_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
@@ -359,6 +388,8 @@ class AuditLog(Base):
 class Invoice(Base):
     """Employer ke unpaid fees ka group. Sandbox payment isi par hota hai, asli paisa nahi."""
     __tablename__ = "invoices"
+    __table_args__ = (CheckConstraint("amount_inr >= 0", name="ck_invoices_amount_nonneg"), CheckConstraint("gst_amount_inr >= 0 AND total_amount_inr >= 0", name="ck_invoices_gst_nonneg"))
+
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     employer_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
@@ -385,6 +416,8 @@ class Invoice(Base):
 
 class Payment(Base):
     __tablename__ = "payments"
+    __table_args__ = (CheckConstraint("amount_inr > 0", name="ck_payments_amount_positive"),)
+
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     invoice_id: Mapped[str] = mapped_column(ForeignKey("invoices.id"), index=True)
@@ -436,6 +469,13 @@ class ReportStatus(str, enum.Enum):
 class UserReport(Base):
     """User report (Phase 9 safety). Admin queue me jaata hai."""
     __tablename__ = "user_reports"
+    __table_args__ = (
+        # Phase 11: at most one OPEN report per (reporter, reported, reason).
+        Index("uq_reports_open_per_pair_reason",
+              "reporter_id", "reported_id", "reason", unique=True,
+              sqlite_where=text("status = 'open'"),
+              postgresql_where=text("status = 'open'")),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     reporter_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)

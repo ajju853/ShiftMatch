@@ -1,0 +1,457 @@
+# ShiftMatch — Test Case Catalog (Phase 11)
+
+Generated from `pytest --collect-only` on 2026-12-26; backend total 412 tests. Parametrized fuzz cases are listed once per parameter set. Jest cases are listed at the end.
+
+## backend/tests/test_auth.py (7)
+
+- `test_otp_login_new_worker`
+- `test_new_user_without_role_rejected`
+- `test_wrong_otp_rejected_and_attempts_limited`
+- `test_otp_request_rate_limited`
+- `test_refresh_rotation_and_logout`
+- `test_no_token_no_access`
+- `test_invalid_phone_rejected`
+
+## backend/tests/test_chat.py (4)
+
+- `test_chat_blocked_before_accept_open_after`
+- `test_outsider_cannot_read_or_send`
+- `test_websocket_chat`
+- `test_websocket_rejects_bad_token`
+
+## backend/tests/test_contracts.py (13)
+
+- `test_g1_no_phone_before_match_revealed_after_accept`
+- `test_g1_standby_and_rejected_do_not_reveal_phone`
+- `test_g2_shift_detail_auth_and_visibility`
+- `test_g8_role_scoped_profile_patch`
+- `test_g9_unknown_fields_rejected_everywhere`
+- `test_error_codes_and_shape`
+- `test_contract_health_auth_profile`
+- `test_contract_shifts_and_matches_lifecycle`
+- `test_contract_chat_notifications_disputes_fees`
+- `test_contract_payments_and_admin`
+- `test_rate_limits_swipe_chat_photo`
+- `test_pagination_limit_offset_candidates_notifications`
+- `test_error_code_catalog_coverage`
+
+## backend/tests/test_match_flow.py (6)
+
+- `test_full_flow_swipe_match_reconfirm_attendance_fee_rating`
+- `test_no_show_no_fee_and_show_up_rate_drops`
+- `test_slots_full_goes_to_standby_and_promotion_on_cancel`
+- `test_pass_withdraws_and_relike_reopens`
+- `test_reject_and_wrong_owner_blocked`
+- `test_attendance_before_shift_date_blocked`
+
+## backend/tests/test_phase11_concurrency.py (14)
+
+- `test_concurrency_100_workers_same_shift`
+- `test_concurrency_same_worker_duplicate_swipe`
+- `test_concurrency_parallel_accepts_never_exceed_capacity`
+- `test_concurrency_bulk_accept_race_capacity`
+- `test_concurrency_bulk_vs_single_accept_race`
+- `test_concurrency_cancel_vs_accept_race`
+- `test_concurrency_simultaneous_cancel_same_match`
+- `test_concurrency_chat_duplicate_client_msg_id`
+- `test_concurrency_duplicate_webhook_parallel`
+- `test_concurrency_payment_initiate_same_idempotency_key`
+- `test_concurrency_double_attendance_one_fee`
+- `test_concurrency_double_contest_one_dispute`
+- `test_concurrency_double_rating_and_block`
+- `test_concurrency_double_checkin`
+
+## backend/tests/test_phase11_e2e.py (10)
+
+- `test_e2e_full_lifecycle_worker_employer_admin`
+- `test_e2e_cancel_paths_and_standby_promotion`
+- `test_e2e_dispute_contest_hold_and_admin_resolution`
+- `test_e2e_no_show_contest_corrected_to_attended_creates_fee`
+- `test_e2e_block_report_and_admin_moderation`
+- `test_e2e_admin_suspend_verify_moderate_and_config`
+- `test_e2e_bulk_accept_and_pause_resume`
+- `test_e2e_account_deletion_cancels_and_revokes`
+- `test_e2e_refresh_rotation_and_logout`
+- `test_e2e_invoice_state_after_failed_then_retry_webhook`
+
+## backend/tests/test_phase11_fuzz.py (244)
+
+- `test_fuzz_otp_request[body0]`
+- `test_fuzz_otp_request[body1]`
+- `test_fuzz_otp_request[body2]`
+- `test_fuzz_otp_request[body3]`
+- `test_fuzz_otp_request[body4]`
+- `test_fuzz_otp_request[body5]`
+- `test_fuzz_otp_request[body6]`
+- `test_fuzz_otp_request[body7]`
+- `test_fuzz_otp_request[body8]`
+- `test_fuzz_otp_request[body9]`
+- `test_fuzz_otp_request[body10]`
+- `test_fuzz_otp_request[body11]`
+- `test_fuzz_otp_request[body12]`
+- `test_fuzz_otp_verify[body0]`
+- `test_fuzz_otp_verify[body1]`
+- `test_fuzz_otp_verify[body2]`
+- `test_fuzz_otp_verify[body3]`
+- `test_fuzz_otp_verify[body4]`
+- `test_fuzz_otp_verify[body5]`
+- `test_fuzz_otp_verify[body6]`
+- `test_fuzz_otp_verify[body7]`
+- `test_fuzz_admin_self_registration_blocked`
+- `test_fuzz_shift_create[over0]`
+- `test_fuzz_shift_create[over1]`
+- `test_fuzz_shift_create[over2]`
+- `test_fuzz_shift_create[over3]`
+- `test_fuzz_shift_create[over4]`
+- `test_fuzz_shift_create[over5]`
+- `test_fuzz_shift_create[over6]`
+- `test_fuzz_shift_create[over7]`
+- `test_fuzz_shift_create[over8]`
+- `test_fuzz_shift_create[over9]`
+- `test_fuzz_shift_create[over10]`
+- `test_fuzz_shift_create[over11]`
+- `test_fuzz_shift_create[over12]`
+- `test_fuzz_shift_create[over13]`
+- `test_fuzz_shift_create[over14]`
+- `test_fuzz_shift_create[over15]`
+- `test_fuzz_shift_create[over16]`
+- `test_fuzz_shift_create[over17]`
+- `test_fuzz_shift_create[over18]`
+- `test_fuzz_shift_create[over19]`
+- `test_fuzz_shift_create[over20]`
+- `test_fuzz_shift_create[over21]`
+- `test_fuzz_shift_create[over22]`
+- `test_fuzz_shift_create[over23]`
+- `test_fuzz_shift_create[over24]`
+- `test_fuzz_shift_create[over25]`
+- `test_fuzz_shift_create[over26]`
+- `test_fuzz_shift_create[over27]`
+- `test_fuzz_shift_create[over28]`
+- `test_fuzz_shift_create[over29]`
+- `test_fuzz_shift_create[over30]`
+- `test_fuzz_shift_create[over31]`
+- `test_fuzz_shift_create[over32]`
+- `test_fuzz_shift_create[over33]`
+- `test_fuzz_shift_create[over34]`
+- `test_fuzz_shift_create[over35]`
+- `test_fuzz_shift_create[over36]`
+- `test_fuzz_shift_create[over37]`
+- `test_fuzz_shift_create_missing_fields[title]`
+- `test_fuzz_shift_create_missing_fields[category]`
+- `test_fuzz_shift_create_missing_fields[date]`
+- `test_fuzz_shift_create_missing_fields[start_time]`
+- `test_fuzz_shift_create_missing_fields[end_time]`
+- `test_fuzz_shift_create_missing_fields[city]`
+- `test_fuzz_shift_create_missing_fields[area]`
+- `test_fuzz_shift_create_missing_fields[pay_inr]`
+- `test_fuzz_shift_create_boundaries_ok[over0-True]`
+- `test_fuzz_shift_create_boundaries_ok[over1-True]`
+- `test_fuzz_shift_create_boundaries_ok[over2-True]`
+- `test_fuzz_shift_create_boundaries_ok[over3-True]`
+- `test_fuzz_shift_create_boundaries_ok[over4-True]`
+- `test_fuzz_shift_create_boundaries_ok[over5-True]`
+- `test_fuzz_shift_create_boundaries_ok[over6-True]`
+- `test_fuzz_shift_end_before_start`
+- `test_fuzz_shift_past_and_same_day_ended`
+- `test_fuzz_shift_patch[body0]`
+- `test_fuzz_shift_patch[body1]`
+- `test_fuzz_shift_patch[body2]`
+- `test_fuzz_shift_patch[body3]`
+- `test_fuzz_shift_patch[body4]`
+- `test_fuzz_shift_patch[body5]`
+- `test_fuzz_shift_patch[body6]`
+- `test_fuzz_shift_patch[body7]`
+- `test_fuzz_shift_patch[body8]`
+- `test_fuzz_shift_patch[body9]`
+- `test_fuzz_profile_patch_worker[body0]`
+- `test_fuzz_profile_patch_worker[body1]`
+- `test_fuzz_profile_patch_worker[body2]`
+- `test_fuzz_profile_patch_worker[body3]`
+- `test_fuzz_profile_patch_worker[body4]`
+- `test_fuzz_profile_patch_worker[body5]`
+- `test_fuzz_profile_patch_worker[body6]`
+- `test_fuzz_profile_patch_worker[body7]`
+- `test_fuzz_profile_patch_worker[body8]`
+- `test_fuzz_profile_patch_worker[body9]`
+- `test_fuzz_profile_patch_worker[body10]`
+- `test_fuzz_profile_patch_worker[body11]`
+- `test_fuzz_profile_patch_worker[body12]`
+- `test_fuzz_profile_patch_worker[body13]`
+- `test_fuzz_profile_patch_worker[body14]`
+- `test_fuzz_profile_patch_worker[body15]`
+- `test_fuzz_profile_patch_worker[body16]`
+- `test_fuzz_profile_cross_role_fields`
+- `test_fuzz_availability[body0]`
+- `test_fuzz_availability[body1]`
+- `test_fuzz_availability[body2]`
+- `test_fuzz_availability[body3]`
+- `test_fuzz_availability[body4]`
+- `test_fuzz_availability[body5]`
+- `test_fuzz_availability[body6]`
+- `test_fuzz_availability[body7]`
+- `test_fuzz_availability[body8]`
+- `test_fuzz_swipe[body0]`
+- `test_fuzz_swipe[body1]`
+- `test_fuzz_swipe[body2]`
+- `test_fuzz_swipe[body3]`
+- `test_fuzz_swipe[body4]`
+- `test_fuzz_swipe[body5]`
+- `test_fuzz_cancel[body0]`
+- `test_fuzz_cancel[body1]`
+- `test_fuzz_cancel[body2]`
+- `test_fuzz_cancel[body3]`
+- `test_fuzz_cancel[body4]`
+- `test_fuzz_cancel[body5]`
+- `test_fuzz_cancel[body6]`
+- `test_fuzz_attendance[body0]`
+- `test_fuzz_attendance[body1]`
+- `test_fuzz_attendance[body2]`
+- `test_fuzz_attendance[body3]`
+- `test_fuzz_attendance[body4]`
+- `test_fuzz_rating[body0]`
+- `test_fuzz_rating[body1]`
+- `test_fuzz_rating[body2]`
+- `test_fuzz_rating[body3]`
+- `test_fuzz_rating[body4]`
+- `test_fuzz_rating[body5]`
+- `test_fuzz_rating[body6]`
+- `test_fuzz_rating[body7]`
+- `test_fuzz_rating[body8]`
+- `test_fuzz_chat_message[body0]`
+- `test_fuzz_chat_message[body1]`
+- `test_fuzz_chat_message[body2]`
+- `test_fuzz_chat_message[body3]`
+- `test_fuzz_chat_message[body4]`
+- `test_fuzz_chat_message[body5]`
+- `test_fuzz_chat_message[body6]`
+- `test_fuzz_chat_message[body7]`
+- `test_fuzz_chat_unicode_ok`
+- `test_fuzz_bulk_accept[body0]`
+- `test_fuzz_bulk_accept[body1]`
+- `test_fuzz_bulk_accept[body2]`
+- `test_fuzz_bulk_accept[body3]`
+- `test_fuzz_bulk_accept[body4]`
+- `test_fuzz_bulk_accept[body5]`
+- `test_fuzz_bulk_accept_duplicate_ids`
+- `test_fuzz_dispute_create[body0]`
+- `test_fuzz_dispute_create[body1]`
+- `test_fuzz_dispute_create[body2]`
+- `test_fuzz_dispute_create[body3]`
+- `test_fuzz_dispute_create[body4]`
+- `test_fuzz_dispute_create[body5]`
+- `test_fuzz_dispute_create[body6]`
+- `test_fuzz_dispute_create[body7]`
+- `test_fuzz_dispute_create[body8]`
+- `test_fuzz_report[body0]`
+- `test_fuzz_report[body1]`
+- `test_fuzz_report[body2]`
+- `test_fuzz_report[body3]`
+- `test_fuzz_report[body4]`
+- `test_fuzz_device_register[body0]`
+- `test_fuzz_device_register[body1]`
+- `test_fuzz_device_register[body2]`
+- `test_fuzz_device_register[body3]`
+- `test_fuzz_device_register[body4]`
+- `test_fuzz_device_register[body5]`
+- `test_fuzz_notification_prefs[body0]`
+- `test_fuzz_notification_prefs[body1]`
+- `test_fuzz_notification_prefs[body2]`
+- `test_fuzz_admin_moderate[body0]`
+- `test_fuzz_admin_moderate[body1]`
+- `test_fuzz_admin_moderate[body2]`
+- `test_fuzz_admin_moderate[body3]`
+- `test_fuzz_admin_moderate[body4]`
+- `test_fuzz_admin_dispute_resolve[body0]`
+- `test_fuzz_admin_dispute_resolve[body1]`
+- `test_fuzz_admin_dispute_resolve[body2]`
+- `test_fuzz_admin_dispute_resolve[body3]`
+- `test_fuzz_admin_dispute_resolve[body4]`
+- `test_fuzz_admin_dispute_resolve[body5]`
+- `test_fuzz_admin_config_fee[-1]`
+- `test_fuzz_admin_config_fee[0]`
+- `test_fuzz_admin_config_fee[148]`
+- `test_fuzz_admin_config_fee[250]`
+- `test_fuzz_admin_config_fee[100000]`
+- `test_fuzz_admin_config_fee[199]`
+- `test_fuzz_admin_config_fee[199.5]`
+- `test_fuzz_admin_config_fee[None]`
+- `test_fuzz_admin_config_fee[True]`
+- `test_fuzz_malformed_json_and_wrong_content_type`
+- `test_fuzz_wrong_method[GET-/auth/otp/request]`
+- `test_fuzz_wrong_method[DELETE-/shifts]`
+- `test_fuzz_wrong_method[PUT-/matches/mine]`
+- `test_fuzz_wrong_method[GET-/matches/abc/accept]`
+- `test_fuzz_wrong_method[PATCH-/admin/metrics]`
+- `test_fuzz_wrong_method[DELETE-/health]`
+- `test_fuzz_wrong_method[POST-/employer/fees]`
+- `test_fuzz_wrong_method[GET-/payments/webhook/razorpay]`
+- `test_fuzz_feed_pagination_and_filters[limit=0]`
+- `test_fuzz_feed_pagination_and_filters[limit=-1]`
+- `test_fuzz_feed_pagination_and_filters[limit=201]`
+- `test_fuzz_feed_pagination_and_filters[limit=abc]`
+- `test_fuzz_feed_pagination_and_filters[limit=1.5]`
+- `test_fuzz_feed_pagination_and_filters[offset=-1]`
+- `test_fuzz_feed_pagination_and_filters[offset=abc]`
+- `test_fuzz_feed_pagination_and_filters[offset=999999999999999999999]`
+- `test_fuzz_feed_pagination_and_filters[category=astronaut]`
+- `test_fuzz_feed_pagination_and_filters[category=' OR '1'='1]`
+- `test_fuzz_feed_pagination_and_filters[lat=18.5]`
+- `test_fuzz_feed_pagination_and_filters[lng=73.8]`
+- `test_fuzz_feed_pagination_and_filters[lat=999&lng=73.8]`
+- `test_fuzz_feed_pagination_and_filters[lat=abc&lng=73.8]`
+- `test_fuzz_list_pagination[limit=0]`
+- `test_fuzz_list_pagination[limit=501]`
+- `test_fuzz_list_pagination[offset=-5]`
+- `test_fuzz_list_pagination[limit=xyz]`
+- `test_fuzz_pagination_beyond_end_is_empty_not_error`
+- `test_fuzz_area_wildcard_does_not_dump_all`
+- `test_fuzz_expired_garbage_and_wrong_type_tokens`
+- `test_fuzz_wrong_role_matrix[POST-/shifts-worker]`
+- `test_fuzz_wrong_role_matrix[GET-/shifts-employer]`
+- `test_fuzz_wrong_role_matrix[GET-/shifts/mine-worker]`
+- `test_fuzz_wrong_role_matrix[GET-/employer/fees-worker]`
+- `test_fuzz_wrong_role_matrix[GET-/employer/invoices-worker]`
+- `test_fuzz_wrong_role_matrix[GET-/admin/metrics-worker]`
+- `test_fuzz_wrong_role_matrix[GET-/admin/metrics-employer]`
+- `test_fuzz_wrong_role_matrix[GET-/admin/users-worker]`
+- `test_fuzz_wrong_role_matrix[GET-/admin/audit-logs-employer]`
+- `test_fuzz_wrong_role_matrix[GET-/admin/config-worker]`
+- `test_fuzz_wrong_role_matrix[GET-/admin/fraud-risk-employer]`
+- `test_fuzz_wrong_role_matrix[PUT-/me/availability-employer]`
+- `test_fuzz_idor_other_users_resources`
+- `test_fuzz_nonexistent_ids_envelope`
+
+## backend/tests/test_phase11_state_db_failure.py (28)
+
+- `test_state_attendance_before_accept_and_double`
+- `test_state_attendance_future_shift_and_cancelled`
+- `test_state_accept_reject_reconfirm_terminal_states`
+- `test_state_reconfirm_expired_and_too_early`
+- `test_state_checkin_wrong_day_double_and_checkout_order`
+- `test_state_checkin_location_consent_rules`
+- `test_state_pause_swipe_accept_and_resume_terminal`
+- `test_state_fee_waive_cancelled_paid_and_pay_twice`
+- `test_state_waive_owed_fee_twice`
+- `test_state_contest_window_closed`
+- `test_state_rating_before_attendance_and_twice`
+- `test_state_blocked_chat_and_self_block`
+- `test_state_chat_before_accept`
+- `test_db_unique_constraints`
+- `test_db_check_constraints_reject_impossible_values`
+- `test_db_foreign_keys_enforced_on_app_engine`
+- `test_db_no_orphans_after_full_flow`
+- `test_db_transaction_rollback_leaves_no_partial_rows`
+- `test_migration_up_down_up_and_no_model_drift`
+- `test_failure_db_down_returns_envelope_not_stack`
+- `test_failure_payment_provider_timeout_no_partial_state`
+- `test_failure_refund_provider_timeout_keeps_approved`
+- `test_failure_sms_provider_exception_otp_still_issued`
+- `test_failure_push_provider_exception_never_blocks_flow`
+- `test_failure_notification_crash_rolls_back_attendance`
+- `test_failure_ws_reconnect_dedupe_and_auth`
+- `test_failure_ws_oversize_and_blank_frames`
+- `test_failure_webhook_bad_signature_and_malformed`
+
+## backend/tests/test_phase2.py (21)
+
+- `test_admin_metrics_and_authorization`
+- `test_admin_users_filter_search_verify_suspend`
+- `test_admin_moderate_shift_and_idor`
+- `test_disputes_flow`
+- `test_notifications_flow_and_prefs`
+- `test_attendance_and_fee_notifications`
+- `test_standby_promotion_notification`
+- `test_payments_sandbox_flow`
+- `test_payment_failed_then_retry`
+- `test_counterpart_name_photo`
+- `test_availability_crud`
+- `test_conflict_detection_blocks_accept`
+- `test_expire_stale_matches_and_reminders`
+- `test_chat_read_receipts_unread_dedupe`
+- `test_ws_unauthorized_rejected`
+- `test_photo_upload_validation`
+- `test_account_deletion`
+- `test_admin_cannot_self_register`
+- `test_seed_idempotent_and_counts`
+- `test_seed_refuses_prod`
+- `test_parallel_accepts_cannot_exceed_slots`
+
+## backend/tests/test_phase4b_gaps.py (31)
+
+- `test_gap001_today_ist_independent_of_server_tz`
+- `test_gap001_expiry_at_exact_ist_shift_start`
+- `test_gap001_feed_uses_ist_date`
+- `test_gap001_reconfirm_and_attendance_ist_dates`
+- `test_gap002_pay_cannot_decrease_after_application`
+- `test_gap002_slots_cannot_go_below_filled`
+- `test_gap002_schedule_locked_after_confirmation`
+- `test_gap002_patch_revalidates_and_immutable_states`
+- `test_gap002_slots_increase_promotes_standby`
+- `test_gap003_accept_rejects_cancelled_hidden_past_suspended`
+- `test_gap003_promotion_skips_conflicted_standby`
+- `test_gap003_standby_positions_dense_after_reject_cancel_pass`
+- `test_gap003_relike_after_cancel_reopens`
+- `test_gap004_webhook_amount_mismatch_quarantined`
+- `test_gap004_webhook_currency_mismatch_quarantined`
+- `test_gap004_terminal_state_guard_failed_after_paid_and_captured_after_refund`
+- `test_gap004_invoice_amount_frozen_new_fees_new_invoice`
+- `test_gap004_get_invoices_never_mutates`
+- `test_gap004_failed_then_captured_same_order_pays`
+- `test_gap005_cancel_requires_reason`
+- `test_gap005_counterpart_always_notified_even_prefs_off`
+- `test_gap005_shift_and_admin_cancel_notify_everyone`
+- `test_gap005_late_cancellation_recorded_on_reliability`
+- `test_gap006_contest_holds_fee_until_admin_waives`
+- `test_gap006_contest_rejected_releases_fee`
+- `test_gap006_no_show_contest_corrected_to_attended`
+- `test_gap006_contest_window_closed`
+- `test_gap006_admin_waive_fee_endpoint_audited`
+- `test_gap006_paid_fee_cannot_be_waived`
+- `test_gap007_jobs_run_and_idempotent`
+- `test_gap024_metrics_exclude_seed_by_default`
+
+## backend/tests/test_phase9.py (27)
+
+- `test_sms_dev_adapter_logs_and_sends_nothing`
+- `test_sms_msg91_adapter_shape_mocked_http`
+- `test_sms_msg91_failure_and_unconfigured`
+- `test_sms_selection_by_env`
+- `test_razorpay_sandbox_order_and_webhook_shape`
+- `test_razorpay_real_adapter_shape_mocked_http`
+- `test_fcm_adapter_shape_mocked_http`
+- `test_fcm_failure_recorded_not_fatal`
+- `test_push_stub_and_no_device_status`
+- `test_device_registration_authz_and_validation`
+- `test_exif_strip_jpeg_png_webp`
+- `test_photo_upload_strips_metadata_and_rejects_spoof`
+- `test_s3_adapter_shape_mocked_http`
+- `test_geo_haversine_and_centroids`
+- `test_feed_distance_km_and_exact_venue_privacy`
+- `test_report_flow_and_admin_queue`
+- `test_block_excludes_chat_swipe_feed_accept`
+- `test_block_prevents_accept_and_candidates`
+- `test_shift_pause_resume`
+- `test_check_in_out_flow`
+- `test_check_in_wrong_day_and_no_location`
+- `test_gst_invoice_breakup_and_payment_total`
+- `test_invoice_without_gstin_no_gst`
+- `test_bulk_accept_atomic_capacity`
+- `test_platform_config_fee_and_contest`
+- `test_fraud_risk_queue_rules`
+- `test_new_error_codes_registered`
+
+## backend/tests/test_shifts.py (7)
+
+- `test_employer_creates_shift_worker_sees_in_feed`
+- `test_worker_cannot_create_shift`
+- `test_employer_cannot_swipe_or_see_feed`
+- `test_past_shift_rejected`
+- `test_feed_only_same_city_and_open`
+- `test_feed_ranking_better_match_first`
+- `test_only_owner_can_patch_or_cancel`
+
+## Jest (__tests__/)
+
+- Default run: 85 passed, 7 skipped (e2e-flow skipped without E2E_API_BASE); suites: components, discover-components, logic, native, storage, swipe, phase11-a11y-client (11 new: pressable labels/roles, selected state, labelled field + announced error, search role/clear, select radios, modal labelling, status text labels, envelope parsing, status->kind incl. 502, malformed-body fallback, toPage).
+- Seeded-backend run: e2e-flow 7 passed (health+OTP both roles, profile+shift+feed, swipe->candidates no-phone->accept, chat/notifications, reconfirm->attendance->fee->contest hold, cancel reason, admin 403 for worker).
+- Smoke: scripts/smoke-test.mjs 19/19 vs seeded backend.

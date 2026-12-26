@@ -47,7 +47,14 @@ def request_otp(body: OtpRequest, db: Session = Depends(get_db)):
         expires_at=now + timedelta(minutes=settings.otp_ttl_minutes),
     ))
     db.commit()
-    send_otp_sms(body.phone, code)
+    try:
+        send_otp_sms(body.phone, code)
+    except Exception:
+        # OTP row is committed and valid; provider crash must not turn a
+        # successful issuance into a 500 (Phase 11 failure injection).
+        import logging
+        logging.getLogger("shiftmatch.auth").exception(
+            "OTP SMS dispatch failed for %s", body.phone)
     from ..sms import is_dev_sms
     return OtpRequestOut(
         message="OTP sent",

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -66,7 +67,14 @@ def create_report(body: ReportIn, user: User = Depends(get_current_user),
         match_id=body.match_id, shift_id=body.shift_id, reason=body.reason,
         description=body.description or "")
     db.add(report)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Partial unique index: one open report per (reporter, reported,
+        # reason) even under parallel submits.
+        db.rollback()
+        raise ApiException(status.HTTP_409_CONFLICT, REPORT_ALREADY_OPEN,
+                           "An open report for this user and reason already exists")
     db.refresh(report)
     return report_to_out(report)
 
@@ -97,8 +105,15 @@ def block_user(user_id: str, user: User = Depends(get_current_user),
     if existing is None:
         existing = UserBlock(blocker_id=user.id, blocked_id=user_id)
         db.add(existing)
-        db.commit()
-        db.refresh(existing)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()  # parallel block won; idempotent success
+            existing = db.scalar(select(UserBlock).where(
+                UserBlock.blocker_id == user.id,
+                UserBlock.blocked_id == user_id))
+        else:
+            db.refresh(existing)
     return BlockOut(blocker_id=existing.blocker_id,
                     blocked_user_id=existing.blocked_id,
                     created_at=existing.created_at)
@@ -141,7 +156,15 @@ def register_device(body: DeviceRegisterIn,
         return _device_out(existing)
     device = DeviceToken(user_id=user.id, token=body.token, platform=body.platform)
     db.add(device)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()  # parallel register of same token; idempotent
+        device = db.scalar(select(DeviceToken).where(
+            DeviceToken.user_id == user.id, DeviceToken.token == body.token))
+        if device is None:
+            raise
+        return _device_out(device)
     db.refresh(device)
     return _device_out(device)
 

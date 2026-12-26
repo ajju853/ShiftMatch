@@ -9,6 +9,7 @@ import logging
 from datetime import datetime, timezone
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .models import DeviceToken, Notification, NotificationPreference
@@ -45,8 +46,13 @@ def get_prefs(db: Session, user_id: str) -> NotificationPreference:
     prefs = db.get(NotificationPreference, user_id)
     if prefs is None:
         prefs = NotificationPreference(user_id=user_id)
-        db.add(prefs)
-        db.flush()
+        try:
+            with db.begin_nested():  # savepoint: parallel first-notification
+                db.add(prefs)        # for same user must not 500 the caller
+                db.flush()
+        except IntegrityError:
+            db.expunge(prefs)
+            prefs = db.get(NotificationPreference, user_id)
     return prefs
 
 
