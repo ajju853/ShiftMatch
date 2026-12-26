@@ -16,6 +16,9 @@ export const shiftsApi = {
   feed: async (params?: {
     category?: ShiftCategory;
     area?: string;
+    /** Worker location (consent par) — distance_km area-centroid approx aata hai. */
+    lat?: number;
+    lng?: number;
     limit?: number;
     offset?: number;
   }): Promise<Page<Shift>> => {
@@ -48,6 +51,18 @@ export const shiftsApi = {
   /** Reason zaroori hai; affected workers ko hamesha notification jaati hai. */
   cancel: async (shiftId: string, input: CancelInput): Promise<Shift> => {
     const { data } = await api.post<Shift>(`/shifts/${shiftId}/cancel`, input);
+    return data;
+  },
+
+  /** Employer: shift pause — feed/swipe/accept band, applications rehti hain. */
+  pause: async (shiftId: string): Promise<Shift> => {
+    const { data } = await api.post<Shift>(`/shifts/${shiftId}/pause`);
+    return data;
+  },
+
+  /** Employer: paused shift wapas open (date guzar gayi ho to 409). */
+  resume: async (shiftId: string): Promise<Shift> => {
+    const { data } = await api.post<Shift>(`/shifts/${shiftId}/resume`);
     return data;
   },
 

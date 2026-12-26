@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/Button';
 import { Banner } from '../../components/ui/Feedback';
 import { Screen } from '../../components/ui/Screen';
 import { TextField } from '../../components/ui/TextField';
-import { borderRadius, colors, palette, spacing, typography } from '../../constants/theme';
+import { colors, palette, spacing, typography } from '../../constants/theme';
 import { BrandLockup } from '../../components/ui/Brand';
 import { useAuthStore } from '../../store/authStore';
 import { validatePhone10 } from '../../utils/validation';
@@ -55,13 +55,13 @@ export default function LoginScreen({ navigation }: Props) {
     <Screen width="auth">
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.hero}>
-          <BrandLockup onDark size={40} tagline="Find • Hire • Work" />
+          <BrandLockup onDark size={44} tagline="Work Smarter. Earn Better." />
           <Text style={styles.headline} accessibilityRole="header">
-            Find Flexible Shifts Near You
+            Find the Perfect Shifts
           </Text>
           <Text style={styles.tagline}>
-            Work Flexibly. Grow Together. Aaj ki shift, aaj hi pakki — worker aur
-            employer seedha judein, bina agency ke chakkar ke.
+            Flexible work. Better opportunities. Aaj ki shift, aaj hi pakki —
+            worker aur employer seedha judein, bina agency ke chakkar ke.
           </Text>
           <View style={styles.valueList}>
             {VALUE_POINTS.map(point => (
@@ -111,11 +111,23 @@ export default function LoginScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  hero: { backgroundColor: palette.navy[900], borderRadius: borderRadius.xl, padding: spacing[6], marginTop: spacing[4], marginBottom: spacing[6] },
-  headline: { fontSize: 32, fontWeight: '800', color: colors.textInverse, letterSpacing: -0.5, marginTop: spacing[6], lineHeight: 38 },
+  hero: {
+    backgroundColor: palette.navy[800],
+    ...(Platform.OS === 'web'
+      ? ({ backgroundImage: 'linear-gradient(160deg, #120D33 0%, #2E1065 55%, #7C3AED 130%)' } as object)
+      : null),
+    borderRadius: 28,
+    borderWidth: 1,
+    borderColor: palette.primary[200],
+    padding: spacing[6],
+    marginTop: spacing[4],
+    marginBottom: spacing[6],
+    overflow: 'hidden',
+  },
+  headline: { fontSize: 36, fontWeight: '800', color: colors.textInverse, letterSpacing: -0.5, marginTop: spacing[6], lineHeight: 38 },
   tagline: { ...typography.subtitle, color: colors.sidebarText, marginTop: spacing[2] },
   valueList: { gap: spacing[3], marginTop: spacing[6] },
-  valueRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[3] },
+  valueRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 14, padding: spacing[3] },
   valueText: { ...typography.body, fontSize: 15, color: colors.textInverse, flexShrink: 1 },
   formTitle: { ...typography.h5, color: colors.textPrimary },
   formHint: { ...typography.body, color: colors.textSecondary, marginTop: 4, marginBottom: spacing[4] },

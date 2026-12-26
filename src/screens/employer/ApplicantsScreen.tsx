@@ -4,16 +4,20 @@ import { apiErrorMessage } from '../../api/client';
 import { matchesApi } from '../../api/matches';
 import { shiftsApi } from '../../api/shifts';
 import { CandidateCard } from '../../components/domain/cards';
+import { MatchCelebration } from '../../components/domain/MatchCelebration';
+import { SafetyActions, SafetyTarget } from '../../components/domain/SafetyActions';
 import { Avatar } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { ConfirmDialog } from '../../components/ui/Dialog';
 import { CardSkeletonList, EmptyState, ErrorState, useToast } from '../../components/ui/Feedback';
 import { Card, PageHeader, Screen, SectionHeader } from '../../components/ui/Screen';
 import { Chip, Select } from '../../components/ui/Select';
 import { colors, spacing, typography } from '../../constants/theme';
 import { useAsync } from '../../hooks/useAsync';
 import { ScreenProps } from '../../navigation/types';
-import { Candidate } from '../../types/api';
-import { daysUntilIST, formatShiftDate } from '../../utils/format';
+import { Candidate, Shift } from '../../types/api';
+import { daysUntilIST, formatINR, formatShiftDate, formatTimeRange } from '../../utils/format';
+import { useAuthStore } from '../../store/authStore';
 
 /**
  * Applicants across shifts: pick a shift, review its public-profile
@@ -21,13 +25,25 @@ import { daysUntilIST, formatShiftDate } from '../../utils/format';
  */
 export default function ApplicantsScreen({ navigation }: ScreenProps) {
   const toast = useToast();
+  const user = useAuthStore(s => s.user);
   const shiftsQuery = useAsync(() => shiftsApi.mine({ limit: 200 }), []);
   const openShifts = (shiftsQuery.data?.items ?? []).filter(
-    s => s.status === 'open' && daysUntilIST(s.date) >= 0,
+    s => (s.status === 'open' || s.status === 'paused') && daysUntilIST(s.date) >= 0,
   );
   const [selectedShiftId, setSelectedShiftId] = useState<string | null>(null);
   const activeShiftId = selectedShiftId ?? openShifts[0]?.id ?? null;
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [safetyTarget, setSafetyTarget] = useState<SafetyTarget | null>(null);
+  const [celebration, setCelebration] = useState<{
+    workerName: string;
+    workerPhoto: string | null;
+    matchId: string;
+    shift: Shift;
+    count: number;
+  } | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const toggleCompare = (matchId: string) =>
     setCompareIds(prev =>
@@ -45,6 +61,7 @@ export default function ApplicantsScreen({ navigation }: ScreenProps) {
         : Promise.resolve({ items: [] as Candidate[], total: 0 }),
     [activeShiftId],
   );
+  const activeShift = openShifts.find(s => s.id === activeShiftId) ?? null;
   const pending = (candidatesQuery.data?.items ?? []).filter(c => c.status === 'pending_employer');
   const standby = (candidatesQuery.data?.items ?? []).filter(c => c.status === 'standby');
 
@@ -53,11 +70,19 @@ export default function ApplicantsScreen({ navigation }: ScreenProps) {
     try {
       if (action === 'accept') {
         const result = await matchesApi.accept(candidate.match_id);
-        toast(
-          result.status === 'standby'
-            ? 'Slots full — worker standby me gaya.'
-            : 'Match ho gaya! Chat khul gaya hai.',
-        );
+        if (result.status === 'standby') {
+          toast('Slots full — worker standby me gaya.');
+        } else if (activeShift) {
+          setCelebration({
+            workerName: candidate.worker.name || 'Worker',
+            workerPhoto: candidate.worker.photo_url,
+            matchId: result.id,
+            shift: activeShift,
+            count: 1,
+          });
+        } else {
+          toast('Match ho gaya! Chat khul gaya hai.');
+        }
       } else {
         await matchesApi.reject(candidate.match_id);
         toast('Reject kar diya.');
@@ -68,6 +93,47 @@ export default function ApplicantsScreen({ navigation }: ScreenProps) {
       toast(apiErrorMessage(e), 'error');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const toggleSelect = (matchId: string) =>
+    setSelectedIds(prev =>
+      prev.includes(matchId) ? prev.filter(id => id !== matchId) : [...prev, matchId],
+    );
+  const slotsLeft = activeShift ? Math.max(activeShift.slots - activeShift.slots_filled, 0) : 0;
+
+  const doBulkAccept = async () => {
+    if (!activeShiftId || selectedIds.length === 0 || bulkBusy) {
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      const result = await matchesApi.bulkAccept(activeShiftId, selectedIds);
+      setBulkOpen(false);
+      const first = pending.find(c => c.match_id === selectedIds[0]);
+      if (activeShift && first) {
+        setCelebration({
+          workerName:
+            result.accepted_count > 1
+              ? `${first.worker.name || 'Worker'} + ${result.accepted_count - 1} aur`
+              : first.worker.name || 'Worker',
+          workerPhoto: first.worker.photo_url,
+          matchId: result.accepted[0]?.id ?? first.match_id,
+          shift: activeShift,
+          count: result.accepted_count,
+        });
+      } else {
+        toast(`${result.accepted_count} worker match ho gaye!`);
+      }
+      setSelectedIds([]);
+      candidatesQuery.reload();
+      shiftsQuery.reload();
+    } catch (e) {
+      // Atomic: kuch bhi accept nahi hua — wajah saaf batao.
+      toast(`Bulk accept nahi hua, koi bhi accept nahi hua: ${apiErrorMessage(e)}`, 'error');
+      setBulkOpen(false);
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -100,7 +166,40 @@ export default function ApplicantsScreen({ navigation }: ScreenProps) {
               label: `${s.title} · ${formatShiftDate(s.date)} · ${s.slots_filled}/${s.slots} bhare`,
             }))}
           />
+          {activeShift?.status === 'paused' ? (
+            <Text style={styles.pausedNote}>
+              Ye shift paused hai — applicants dikh rahe hain, par accept resume ke
+              baad hi hoga. Shifts me jaakar resume karo.
+            </Text>
+          ) : null}
           <SectionHeader title={`Pending applicants (${pending.length})`} />
+          {pending.length > 1 && activeShift?.status === 'open' ? (
+            <View style={styles.bulkBar}>
+              <Text style={styles.bulkText}>
+                {selectedIds.length > 0
+                  ? `${selectedIds.length} select kiye · ${slotsLeft} slot baki`
+                  : `Bulk accept ke liye workers select karo · ${slotsLeft} slot baki`}
+              </Text>
+              <View style={styles.bulkActions}>
+                <Button
+                  label="Top select karo"
+                  variant="secondary"
+                  size="sm"
+                  disabled={slotsLeft === 0}
+                  onPress={() =>
+                    setSelectedIds(pending.slice(0, Math.max(slotsLeft, 0)).map(c => c.match_id))
+                  }
+                />
+                <Button
+                  label={`Bulk accept (${selectedIds.length})`}
+                  size="sm"
+                  icon="people"
+                  disabled={selectedIds.length === 0 || bulkBusy}
+                  onPress={() => setBulkOpen(true)}
+                />
+              </View>
+            </View>
+          ) : null}
           {candidatesQuery.isLoading ? (
             <CardSkeletonList count={2} />
           ) : candidatesQuery.error ? (
@@ -166,6 +265,12 @@ export default function ApplicantsScreen({ navigation }: ScreenProps) {
                   footer={
                     <View style={styles.actionRow}>
                       <Chip
+                        label={selectedIds.includes(candidate.match_id) ? 'Select kiya' : 'Select'}
+                        selected={selectedIds.includes(candidate.match_id)}
+                        onPress={() => toggleSelect(candidate.match_id)}
+                        accessibilityLabel={`${candidate.worker.name || 'Worker'} ko bulk accept ke liye ${selectedIds.includes(candidate.match_id) ? 'hatao' : 'select karo'}`}
+                      />
+                      <Chip
                         label={compareIds.includes(candidate.match_id) ? 'Compare me hai' : 'Compare'}
                         selected={compareIds.includes(candidate.match_id)}
                         onPress={() => toggleCompare(candidate.match_id)}
@@ -187,6 +292,21 @@ export default function ApplicantsScreen({ navigation }: ScreenProps) {
                         disabled={busyId != null}
                         onPress={() => act(candidate, 'reject')}
                         style={styles.flex}
+                      />
+                      <Button
+                        label="Report / Block"
+                        variant="ghost"
+                        size="sm"
+                        icon="shield-outline"
+                        disabled={busyId != null}
+                        onPress={() =>
+                          setSafetyTarget({
+                            userId: candidate.worker.id,
+                            name: candidate.worker.name || 'Worker',
+                            matchId: candidate.match_id,
+                            shiftId: activeShiftId ?? undefined,
+                          })
+                        }
                       />
                     </View>
                   }
@@ -213,13 +333,51 @@ export default function ApplicantsScreen({ navigation }: ScreenProps) {
           )}
         </>
       )}
+      <ConfirmDialog
+        visible={bulkOpen}
+        title={`${selectedIds.length} workers ko ek saath accept karein?`}
+        message={`Sab ek saath match honge aur chat khul jayega. Ye atomic hai — capacity, block ya timing clash ho to koi bhi accept nahi hoga aur wajah dikhegi. ${slotsLeft} slot baki hain.`}
+        confirmLabel="Haan, sab accept karo"
+        loading={bulkBusy}
+        onClose={() => setBulkOpen(false)}
+        onConfirm={doBulkAccept}
+      />
+      <SafetyActions
+        target={safetyTarget}
+        onClose={() => setSafetyTarget(null)}
+        onBlocked={() => {
+          candidatesQuery.reload();
+          setSelectedIds([]);
+        }}
+      />
+      {celebration ? (
+        <MatchCelebration
+          visible
+          title={celebration.count > 1 ? `${celebration.count} match ho gaye!` : 'Match ho gaya!'}
+          subtitle="Worker ko khabar gayi hai. Chat me reporting time aur jagah confirm kar do — phone number ab chat me dikhega."
+          leftName={user?.business_name || user?.name || 'Tum'}
+          leftPhotoUrl={user?.photo_url}
+          rightName={celebration.workerName}
+          rightPhotoUrl={celebration.workerPhoto}
+          shiftTitle={celebration.shift.title}
+          shiftMeta={`${formatShiftDate(celebration.shift.date)} · ${formatTimeRange(celebration.shift.start_time, celebration.shift.end_time)} · ${celebration.shift.area} · ${formatINR(celebration.shift.pay_inr)}`}
+          primaryLabel="Chat karo"
+          onPrimary={() => {
+            const matchId = celebration.matchId;
+            setCelebration(null);
+            navigation.navigate('Chat', { matchId });
+          }}
+          secondaryLabel="Applicants dekho"
+          onSecondary={() => setCelebration(null)}
+        />
+      ) : null}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   list: { gap: spacing[3] },
-  actionRow: { flexDirection: 'row', gap: spacing[2], marginTop: spacing[2] },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2], marginTop: spacing[2] },
   flex: { flex: 1 },
   note: { ...typography.bodySmall, color: colors.textSecondary },
   compareTitle: {
@@ -231,4 +389,24 @@ const styles = StyleSheet.create({
   compareRow: { flexDirection: 'row', gap: spacing[3] },
   compareCol: { flex: 1, gap: 2, alignItems: 'flex-start' },
   compareName: { ...typography.body, fontWeight: '700', color: colors.textPrimary },
+  pausedNote: {
+    ...typography.body,
+    color: colors.warningDark,
+    backgroundColor: colors.warningBackground,
+    borderRadius: 14,
+    padding: spacing[3],
+    marginTop: spacing[3],
+    fontWeight: '600',
+  },
+  bulkBar: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 18,
+    padding: spacing[4],
+    gap: spacing[3],
+    marginBottom: spacing[3],
+  },
+  bulkText: { ...typography.body, fontWeight: '700', color: colors.textPrimary },
+  bulkActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] },
 });

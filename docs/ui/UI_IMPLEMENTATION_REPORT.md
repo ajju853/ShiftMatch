@@ -142,3 +142,19 @@ logo is a code-drawn S mark.
 | D-CHECKIN | Medium (product) | No worker check-in/out API — Planned, backend P1. |
 | D-PAUSE | Low (product) | No employer pause-shift API — Planned. |
 | D-TEAM | Low (product) | No employer team roles / admin sub-roles enforcement — Planned. |
+
+## Addendum — Phase 8 refinement + dark premium redesign (2026-12-26)
+Full evidence: `docs/evidence/phase-8-ui-refinement.md`; board:
+`docs/evidence/PRODUCT_DESIGN_BOARD.html`.
+- Discover: premium swipe deck (physics, stamps, stack, undo, keyboard,
+  filters, near-me distance, empty states), match celebration.
+- Phase 9 UI wiring now Implemented (supersedes Planned rows above):
+  report/block, shift pause/resume, check-in/out, bulk accept.
+- Dark navy/purple identity app-wide; worker Premium excluded; no Boost button
+  (super-like is the real effect). Gates: tsc clean, eslint clean,
+  Jest 74 passed / 7 skipped, dev+prod web builds compiled,
+  22 fresh screenshots, zero console errors.
+- Known limits: reanimated crashes on web in this build (web deck uses
+  Animated/PanResponder, same logic; native uses reanimated/gesture-handler);
+  native geolocation unavailable (area shown); light-theme toggle unwired;
+  screenshots are headless-Chrome web captures, not native-device captures.

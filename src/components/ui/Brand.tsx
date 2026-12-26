@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { colors, palette } from '../../constants/theme';
 
@@ -8,10 +8,7 @@ import { colors, palette } from '../../constants/theme';
  * lightning flash cut through it, on a deep-navy rounded square.
  * Variants: onDark (sidebar/hero), onLight (top bar / auth).
  */
-export const LogoMark: React.FC<{ size?: number; onDark?: boolean }> = ({
-  size = 36,
-  onDark = false,
-}) => (
+export const LogoMark: React.FC<{ size?: number; onDark?: boolean }> = ({ size = 36 }) => (
   <View
     style={[
       styles.mark,
@@ -19,7 +16,10 @@ export const LogoMark: React.FC<{ size?: number; onDark?: boolean }> = ({
         width: size,
         height: size,
         borderRadius: size * 0.28,
-        backgroundColor: onDark ? colors.primary : palette.navy[900],
+        backgroundColor: palette.primary[600],
+        ...(Platform.OS === 'web'
+          ? ({ backgroundImage: 'linear-gradient(135deg, #7C3AED 0%, #D946EF 130%)' } as object)
+          : null),
       },
     ]}
     accessibilityLabel="ShiftMatch logo">
@@ -50,9 +50,9 @@ export const BrandLockup: React.FC<{
       <Text
         style={[
           styles.wordmark,
-          { color: onDark ? colors.textInverse : palette.navy[900], fontSize: size * 0.58 },
+          { color: colors.textPrimary, fontSize: size * 0.58 },
         ]}>
-        Shift<Text style={{ color: onDark ? palette.primary[300] : colors.primary }}>Match</Text>
+        Shift<Text style={{ color: palette.primary[300] }}>Match</Text>
       </Text>
       {tagline ? (
         <Text style={[styles.tagline, { color: onDark ? colors.sidebarText : colors.textSecondary }]}>

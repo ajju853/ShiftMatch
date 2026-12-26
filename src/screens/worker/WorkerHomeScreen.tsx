@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { matchesApi } from '../../api/matches';
 import { shiftsApi } from '../../api/shifts';
@@ -55,6 +55,7 @@ export default function WorkerHomeScreen({ navigation }: ScreenProps) {
         feed.reload();
         matches.reload();
       }}>
+      <View style={styles.heroPanel}>
       <View style={styles.greetingRow}>
         <View style={styles.greetingText}>
           <Text style={styles.greeting} accessibilityRole="header">
@@ -93,8 +94,7 @@ export default function WorkerHomeScreen({ navigation }: ScreenProps) {
         </Pressable>
       ) : null}
 
-      {isDesktop ? (
-        <>
+      <>
           <Pressable
             accessibilityRole="search"
             accessibilityLabel="Shifts search karo"
@@ -117,11 +117,11 @@ export default function WorkerHomeScreen({ navigation }: ScreenProps) {
               />
             ))}
           </View>
-        </>
-      ) : null}
+      </>
+      </View>
 
       <SectionHeader
-        title="Recommended shifts"
+        title="Top matches for you"
         actionLabel="Sab dekho"
         onAction={() => navigation.navigate('Discover')}
       />
@@ -193,6 +193,17 @@ export default function WorkerHomeScreen({ navigation }: ScreenProps) {
 }
 
 const styles = StyleSheet.create({
+  heroPanel: {
+    backgroundColor: palette.navy[800],
+    ...(Platform.OS === 'web'
+      ? ({ backgroundImage: 'linear-gradient(150deg, #120D33 0%, #2E1065 60%, #7C3AED 135%)' } as object)
+      : null),
+    borderRadius: 28,
+    borderWidth: 1,
+    borderColor: palette.primary[200],
+    padding: spacing[5],
+    marginBottom: spacing[2],
+  },
   greetingRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -201,13 +212,13 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   greetingText: { flex: 1, minWidth: 200 },
-  greeting: { ...typography.h3, color: colors.textPrimary },
+  greeting: { ...typography.h3, fontSize: 28, color: colors.textPrimary },
   greetingHint: { ...typography.body, color: colors.textSecondary, marginTop: 2 },
   completionCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing[4],
-    backgroundColor: palette.navy[900],
+    backgroundColor: 'rgba(255,255,255,0.07)',
     borderRadius: borderRadius.xl,
     padding: spacing[5],
     marginTop: spacing[4],
@@ -231,7 +242,7 @@ const styles = StyleSheet.create({
   },
   searchPlaceholder: { ...typography.body, fontSize: 15, color: colors.textTertiary, flex: 1 },
   searchButton: {
-    backgroundColor: colors.primary,
+    backgroundColor: palette.primary[600],
     borderRadius: borderRadius.md,
     paddingHorizontal: spacing[5],
     minHeight: 44,

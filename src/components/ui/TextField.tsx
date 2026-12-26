@@ -9,7 +9,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { borderRadius, colors, spacing, typography } from '../../constants/theme';
+import { colors, spacing, typography } from '../../constants/theme';
 import { NativeDateTimeField } from './NativeDateTimeField';
 
 interface TextFieldProps {
@@ -170,7 +170,7 @@ export const DateField: React.FC<{
           style: {
             height: 48,
             padding: '0 12px',
-            borderRadius: borderRadius.lg,
+            borderRadius: 16,
             border: `1px solid ${error ? colors.borderError : colors.inputBorder}`,
             backgroundColor: colors.inputBackground,
             color: colors.textPrimary,
@@ -220,7 +220,7 @@ export const TimeField: React.FC<{
           style: {
             height: 48,
             padding: '0 12px',
-            borderRadius: borderRadius.lg,
+            borderRadius: 16,
             border: `1px solid ${error ? colors.borderError : colors.inputBorder}`,
             backgroundColor: colors.inputBackground,
             color: colors.textPrimary,
@@ -259,7 +259,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: 48,
-    borderRadius: borderRadius.lg,
+    borderRadius: 16,
     borderWidth: 1,
     backgroundColor: colors.inputBackground,
     paddingHorizontal: spacing[3],
@@ -286,7 +286,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing[2],
     minHeight: 48,
-    borderRadius: borderRadius.lg,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.inputBorder,
     backgroundColor: colors.surface,

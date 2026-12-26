@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, contentWidth, spacing, typography } from '../../constants/theme';
+import { createShadow } from '../../utils/platform';
 import { useResponsive } from '../../hooks/useResponsive';
 import { IconButton } from './Button';
 
@@ -38,6 +39,7 @@ export const Screen: React.FC<ScreenProps> = ({
     <View
       style={[
         styles.inner,
+        !scroll && styles.innerFill,
         { maxWidth: contentWidth[width], paddingHorizontal: isPhone ? spacing[4] : spacing[6] },
         contentStyle,
       ]}>
@@ -128,6 +130,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing[4],
     paddingBottom: spacing[10],
   },
+  innerFill: { flex: 1, paddingBottom: spacing[3] },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -135,8 +138,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing[4],
   },
   headerText: { flex: 1 },
-  title: { ...typography.h3, color: colors.textPrimary },
-  subtitle: { ...typography.body, color: colors.textSecondary, marginTop: 2 },
+  title: { fontSize: 28, lineHeight: 33, fontWeight: '800', letterSpacing: -0.6, color: colors.textPrimary },
+  subtitle: { ...typography.body, color: colors.textSecondary, marginTop: 3, fontWeight: '500' },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -144,7 +147,7 @@ const styles = StyleSheet.create({
     marginTop: spacing[6],
     marginBottom: spacing[3],
   },
-  sectionTitle: { ...typography.h5, color: colors.textPrimary },
+  sectionTitle: { fontSize: 19, fontWeight: '800', letterSpacing: -0.3, color: colors.textPrimary },
   sectionAction: {
     ...typography.buttonSmall,
     color: colors.primary,
@@ -153,9 +156,10 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: 12,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing[4],
+    borderColor: 'rgba(15,42,92,0.08)',
+    padding: spacing[5],
+    ...createShadow(4, 0.06, 18, 2),
   },
 });

@@ -7,6 +7,8 @@ import { Avatar, Badge, MatchScoreBadge, StatusBadge, VerifiedBadge } from '../.
 import { Button } from '../../components/ui/Button';
 import { Banner, CardSkeletonList, ErrorState, useToast } from '../../components/ui/Feedback';
 import { Card, PageHeader, Screen, SectionHeader } from '../../components/ui/Screen';
+import { SafetyActions } from '../../components/domain/SafetyActions';
+import { CategoryArt } from '../../components/swipe/CategoryArt';
 import { borderRadius, colors, palette, spacing, typography } from '../../constants/theme';
 import { useAsync } from '../../hooks/useAsync';
 import { ScreenProps } from '../../navigation/types';
@@ -30,6 +32,7 @@ export default function ShiftDetailScreen({ navigation, params }: ScreenProps) {
   );
   const [busy, setBusy] = useState<SwipeAction | null>(null);
   const [applied, setApplied] = useState<string | null>(null);
+  const [safetyOpen, setSafetyOpen] = useState(false);
 
   const swipe = async (action: SwipeAction) => {
     if (!shift || busy) {
@@ -94,6 +97,16 @@ export default function ShiftDetailScreen({ navigation, params }: ScreenProps) {
       <PageHeader title="Shift detail" onBack={navigation.goBack} />
 
       <View style={styles.hero}>
+        <View style={styles.heroArt}>
+          <CategoryArt category={shift.category} employerName={employer} height={170} />
+          {shift.score != null ? (
+            <View style={styles.matchPill}>
+              <Ionicons name="sparkles" size={14} color={palette.success[300]} />
+              <Text style={styles.matchPillText}>{Math.round(shift.score)}% match</Text>
+            </View>
+          ) : null}
+        </View>
+        <View style={styles.heroBody}>
         <View style={styles.heroTop}>
           <Avatar name={employer} photoUrl={shift.employer_photo_url} size={54} />
           <View style={styles.heroEmployer}>
@@ -122,12 +135,17 @@ export default function ShiftDetailScreen({ navigation, params }: ScreenProps) {
             tone={spotsLeft > 0 ? 'success' : 'warning'}
           />
         </View>
+        </View>
       </View>
 
       <Card style={styles.factsCard}>
         {fact('calendar-outline', 'Date', formatShiftDateLong(shift.date))}
         {fact('time-outline', 'Time', formatTimeRange(shift.start_time, shift.end_time))}
-        {fact('location-outline', 'Jagah', `${shift.area}, ${shift.city} (exact reporting jagah match ke baad chat me milegi)`)}
+        {fact(
+          'location-outline',
+          'Jagah',
+          `${shift.distance_km != null ? `~${shift.distance_km} km · ` : ''}${shift.area}, ${shift.city} (exact reporting jagah match ke baad chat me milegi)`,
+        )}
         {fact('people-outline', 'Slots', `${shift.slots_filled}/${shift.slots} bhare`)}
         {shift.language ? fact('chatbubbles-outline', 'Language', shift.language) : null}
       </Card>
@@ -165,12 +183,17 @@ export default function ShiftDetailScreen({ navigation, params }: ScreenProps) {
                 onPress={() => navigation.navigate('Applications')}
               />
             </>
+          ) : shift.status === 'paused' ? (
+            <Banner
+              tone="warning"
+              message="Employer ne ye shift filhaal pause ki hai — resume hote hi apply kar sakoge."
+            />
           ) : shift.status !== 'open' ? (
             <Banner tone="warning" message="Ye shift ab open nahi hai, apply nahi kar sakte." />
           ) : (
             <>
               <Button
-                label="Apply karo"
+                label="Apply Now"
                 icon="heart"
                 loading={busy === 'like'}
                 disabled={busy != null}
@@ -205,27 +228,63 @@ export default function ShiftDetailScreen({ navigation, params }: ScreenProps) {
           )}
         </View>
       ) : null}
+      {isWorker ? (
+        <View style={styles.safetyRow}>
+          <Button
+            label="Employer ko report / block karo"
+            variant="ghost"
+            size="sm"
+            icon="shield-outline"
+            onPress={() => setSafetyOpen(true)}
+          />
+        </View>
+      ) : null}
+      <SafetyActions
+        target={
+          safetyOpen
+            ? { userId: shift.employer_id, name: employer, shiftId: shift.id }
+            : null
+        }
+        onClose={() => setSafetyOpen(false)}
+        onBlocked={() => navigation.goBack()}
+      />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   hero: {
-    backgroundColor: palette.navy[900],
-    borderRadius: borderRadius.xl,
-    padding: spacing[5],
-    gap: spacing[3],
+    backgroundColor: colors.surface,
+    borderRadius: 28,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
     marginBottom: spacing[4],
   },
+  heroArt: { height: 170 },
+  matchPill: {
+    position: 'absolute',
+    left: spacing[4],
+    bottom: spacing[4],
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(8,10,32,0.82)',
+    borderRadius: borderRadius.full,
+    paddingHorizontal: spacing[3],
+    paddingVertical: 7,
+  },
+  matchPillText: { fontSize: 14, fontWeight: '800', color: colors.textInverse },
+  heroBody: { padding: spacing[5], gap: spacing[3] },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: spacing[3] },
   heroEmployer: { flex: 1, gap: 2 },
   employerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2], flexWrap: 'wrap' },
-  employerName: { ...typography.subtitle, fontWeight: '700', color: colors.textInverse },
-  heroCategory: { ...typography.body, color: colors.sidebarText },
-  title: { ...typography.h3, color: colors.textInverse },
+  employerName: { ...typography.subtitle, fontWeight: '700', color: colors.textPrimary },
+  heroCategory: { ...typography.body, color: colors.textSecondary },
+  title: { ...typography.h3, color: colors.textPrimary },
   payRow: { flexDirection: 'row', alignItems: 'baseline', gap: spacing[2], flexWrap: 'wrap' },
-  pay: { fontSize: 30, fontWeight: '800', color: colors.textInverse },
-  payUnit: { ...typography.body, color: colors.sidebarText },
+  pay: { fontSize: 32, fontWeight: '800', color: colors.primary },
+  payUnit: { ...typography.body, color: colors.textSecondary },
   badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] },
   factsCard: { gap: spacing[1] },
   fact: { flexDirection: 'row', gap: spacing[3], paddingVertical: spacing[2], alignItems: 'flex-start' },
@@ -242,5 +301,6 @@ const styles = StyleSheet.create({
   applyBlock: { marginTop: spacing[6], gap: spacing[3] },
   applyRow: { flexDirection: 'row', gap: spacing[3] },
   flex: { flex: 1 },
+  safetyRow: { alignItems: 'center', marginTop: spacing[5] },
   applyHint: { ...typography.bodySmall, color: colors.textSecondary, textAlign: 'center' },
 });

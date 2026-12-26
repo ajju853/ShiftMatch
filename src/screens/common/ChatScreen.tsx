@@ -26,6 +26,7 @@ import { useResponsive } from '../../hooks/useResponsive';
 import { ScreenProps } from '../../navigation/types';
 import { useAuthStore } from '../../store/authStore';
 import { ChatRoom, useChatStore } from '../../store/chatStore';
+import { SafetyActions } from '../../components/domain/SafetyActions';
 import { Message } from '../../types/api';
 import { formatTimestamp } from '../../utils/format';
 import { MATCH_STATUS } from '../../utils/status';
@@ -55,6 +56,7 @@ export default function ChatScreen({ navigation, params }: ScreenProps) {
   const [activeMatchId, setActiveMatchId] = useState<string | null>(params.matchId ?? null);
   const [opening, setOpening] = useState(false);
   const [text, setText] = useState('');
+  const [safetyOpen, setSafetyOpen] = useState(false);
   const listRef = useRef<FlatList<Message>>(null);
 
   const openConversation = useCallback(
@@ -191,6 +193,11 @@ export default function ChatScreen({ navigation, params }: ScreenProps) {
           accessibilityLabel="Dispute banao"
           onPress={() => navigation.navigate('Disputes', { matchId: activeMatchId })}
         />
+        <IconButton
+          icon="shield-outline"
+          accessibilityLabel="Report ya block karo"
+          onPress={() => setSafetyOpen(true)}
+        />
       </View>
 
       {connectionStatus === 'reconnecting' ? (
@@ -303,6 +310,19 @@ export default function ChatScreen({ navigation, params }: ScreenProps) {
             </View>
           )}
         </View>
+      <SafetyActions
+        target={
+          safetyOpen && room && activeMatchId
+            ? { userId: room.otherUserId, name: room.otherName, matchId: activeMatchId }
+            : null
+        }
+        onClose={() => setSafetyOpen(false)}
+        onBlocked={() => {
+          closeChat();
+          setActiveMatchId(null);
+          fetchRooms();
+        }}
+      />
       </Screen>
     );
   }
@@ -310,6 +330,19 @@ export default function ChatScreen({ navigation, params }: ScreenProps) {
   return (
     <Screen width="worker" scroll={false} contentStyle={styles.mobileContent}>
       {thread ?? roomList}
+      <SafetyActions
+        target={
+          safetyOpen && room && activeMatchId
+            ? { userId: room.otherUserId, name: room.otherName, matchId: activeMatchId }
+            : null
+        }
+        onClose={() => setSafetyOpen(false)}
+        onBlocked={() => {
+          closeChat();
+          setActiveMatchId(null);
+          fetchRooms();
+        }}
+      />
     </Screen>
   );
 }
@@ -326,11 +359,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing[3],
     backgroundColor: colors.surface,
-    borderRadius: borderRadius.lg,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing[3],
-    minHeight: 68,
+    borderColor: 'rgba(15,42,92,0.08)',
+    padding: spacing[4],
+    minHeight: 72,
   },
   roomCardActive: { borderColor: colors.primary, backgroundColor: palette.primary[50] },
   roomInfo: { flex: 1, gap: 1 },
@@ -375,7 +408,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing[2],
     gap: 2,
   },
-  msgOwn: { backgroundColor: colors.primary, borderBottomRightRadius: 4 },
+  msgOwn: { backgroundColor: palette.primary[600], borderBottomRightRadius: 4 },
   msgOther: { backgroundColor: colors.surfaceAlt, borderBottomLeftRadius: 4 },
   msgPending: { opacity: 0.75 },
   msgText: { ...typography.body, fontSize: 15, color: colors.textPrimary },

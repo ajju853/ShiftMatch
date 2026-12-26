@@ -4,6 +4,8 @@ import { apiErrorMessage } from '../../api/client';
 import { matchesApi } from '../../api/matches';
 import { shiftsApi } from '../../api/shifts';
 import { CandidateCard, MatchCard, ShiftCard } from '../../components/domain/cards';
+import { MatchCelebration } from '../../components/domain/MatchCelebration';
+import { SafetyActions, SafetyTarget } from '../../components/domain/SafetyActions';
 import { Button } from '../../components/ui/Button';
 import { CancelReasonDialog, ConfirmDialog } from '../../components/ui/Dialog';
 import { Banner, CardSkeletonList, EmptyState, ErrorState, useToast } from '../../components/ui/Feedback';
@@ -13,8 +15,10 @@ import { colors, spacing, typography } from '../../constants/theme';
 import { useAsync } from '../../hooks/useAsync';
 import { useResponsive } from '../../hooks/useResponsive';
 import { ScreenProps } from '../../navigation/types';
-import { Candidate, Match } from '../../types/api';
-import { daysUntilIST, formatPhone } from '../../utils/format';
+import { Candidate, Match, Shift } from '../../types/api';
+import { daysUntilIST, formatINR, formatPhone, formatShiftDate, formatTimeRange, formatTimestamp } from '../../utils/format';
+import { useAuthStore } from '../../store/authStore';
+import { Chip } from '../../components/ui/Select';
 
 const CANDIDATE_PAGE = 20;
 
@@ -25,12 +29,23 @@ const CANDIDATE_PAGE = 20;
  */
 export default function ShiftManageScreen({ navigation, params }: ScreenProps) {
   const toast = useToast();
+  const user = useAuthStore(s => s.user);
   const { isDesktop } = useResponsive();
   const shiftId = params.shiftId ?? '';
   const [candidatePage, setCandidatePage] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [attendanceTarget, setAttendanceTarget] = useState<{ match: Match; attended: boolean } | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [safetyTarget, setSafetyTarget] = useState<SafetyTarget | null>(null);
+  const [celebration, setCelebration] = useState<{
+    workerName: string;
+    workerPhoto: string | null;
+    matchId: string;
+    shift: Shift;
+    count: number;
+  } | null>(null);
 
   const shiftQuery = useAsync(() => shiftsApi.get(shiftId), [shiftId]);
   const candidatesQuery = useAsync(
@@ -69,8 +84,19 @@ export default function ShiftManageScreen({ navigation, params }: ScreenProps) {
     }
   };
 
+  const toggleSelect = (matchId: string) =>
+    setSelectedIds(prev =>
+      prev.includes(matchId) ? prev.filter(id => id !== matchId) : [...prev, matchId],
+    );
+
   const candidateActions = (candidate: Candidate) => (
     <View style={styles.actionRow}>
+      <Chip
+        label={selectedIds.includes(candidate.match_id) ? 'Select kiya' : 'Select'}
+        selected={selectedIds.includes(candidate.match_id)}
+        onPress={() => toggleSelect(candidate.match_id)}
+        accessibilityLabel={`${candidate.worker.name || 'Worker'} ko bulk accept ke liye select karo`}
+      />
       <Button
         label="Accept karo"
         size="sm"
@@ -80,6 +106,15 @@ export default function ShiftManageScreen({ navigation, params }: ScreenProps) {
         onPress={() =>
           run(candidate.match_id, async () => {
             const result = await matchesApi.accept(candidate.match_id);
+            if (result.status !== 'standby' && shift) {
+              setCelebration({
+                workerName: candidate.worker.name || 'Worker',
+                workerPhoto: candidate.worker.photo_url,
+                matchId: result.id,
+                shift,
+                count: 1,
+              });
+            }
             return result.status === 'standby'
               ? 'Slots full hain — worker standby list me gaya. Slot khaali hote hi promotion hoga.'
               : 'Match ho gaya! Chat khul gaya hai, worker se baat kar sakte ho.';
@@ -100,8 +135,44 @@ export default function ShiftManageScreen({ navigation, params }: ScreenProps) {
         }
         style={styles.flex}
       />
+      <Button
+        label="Report / Block"
+        variant="ghost"
+        size="sm"
+        icon="shield-outline"
+        disabled={busyId != null}
+        onPress={() =>
+          setSafetyTarget({
+            userId: candidate.worker.id,
+            name: candidate.worker.name || 'Worker',
+            matchId: candidate.match_id,
+            shiftId,
+          })
+        }
+      />
     </View>
   );
+
+  const doBulkAccept = () =>
+    run('bulk', async () => {
+      const result = await matchesApi.bulkAccept(shiftId, selectedIds);
+      setBulkOpen(false);
+      const first = pending.find(c => c.match_id === selectedIds[0]);
+      if (shift && first) {
+        setCelebration({
+          workerName:
+            result.accepted_count > 1
+              ? `${first.worker.name || 'Worker'} + ${result.accepted_count - 1} aur`
+              : first.worker.name || 'Worker',
+          workerPhoto: first.worker.photo_url,
+          matchId: result.accepted[0]?.id ?? first.match_id,
+          shift,
+          count: result.accepted_count,
+        });
+      }
+      setSelectedIds([]);
+      return `${result.accepted_count} worker match ho gaye!`;
+    });
 
   return (
     <Screen width="employer" refreshing={shiftQuery.isRefreshing} onRefresh={reloadAll}>
@@ -113,6 +184,12 @@ export default function ShiftManageScreen({ navigation, params }: ScreenProps) {
       ) : (
         <>
           <ShiftCard shift={shift} showStatus />
+          {shift.status === 'paused' ? (
+            <Banner
+              tone="warning"
+              message="Shift paused hai — workers ko feed me nahi dikh rahi aur naye accept band hain. Existing applications safe hain; resume karte hi sab wapas chalega."
+            />
+          ) : null}
           {shift.status === 'hidden' ? (
             <Banner
               tone="warning"
@@ -127,6 +204,49 @@ export default function ShiftManageScreen({ navigation, params }: ScreenProps) {
                   variant="secondary"
                   icon="create-outline"
                   onPress={() => navigation.navigate('ShiftForm', { editShiftId: shift.id })}
+                  style={styles.flex}
+                />
+                <Button
+                  label="Duplicate"
+                  variant="secondary"
+                  icon="copy-outline"
+                  onPress={() => navigation.navigate('ShiftForm', { duplicateShiftId: shift.id })}
+                  style={styles.flex}
+                />
+                <Button
+                  label="Pause karo"
+                  variant="secondary"
+                  icon="pause-circle-outline"
+                  loading={busyId === 'pause'}
+                  disabled={busyId != null}
+                  onPress={() =>
+                    run('pause', async () => {
+                      await shiftsApi.pause(shift.id);
+                      return 'Shift pause ho gayi — feed se hat gayi, applications safe hain.';
+                    })
+                  }
+                  style={styles.flex}
+                />
+                <Button
+                  label="Shift cancel karo"
+                  variant="destructive"
+                  onPress={() => setCancelOpen(true)}
+                  style={styles.flex}
+                />
+              </>
+            ) : shift.status === 'paused' ? (
+              <>
+                <Button
+                  label="Resume karo"
+                  icon="play-circle-outline"
+                  loading={busyId === 'resume'}
+                  disabled={busyId != null}
+                  onPress={() =>
+                    run('resume', async () => {
+                      await shiftsApi.resume(shift.id);
+                      return 'Shift resume ho gayi — feed me wapas dikh rahi hai.';
+                    })
+                  }
                   style={styles.flex}
                 />
                 <Button
@@ -172,6 +292,22 @@ export default function ShiftManageScreen({ navigation, params }: ScreenProps) {
                 />
               ) : (
                 <View style={styles.list}>
+                  {pending.length > 1 && shift.status === 'open' ? (
+                    <View style={styles.bulkBar}>
+                      <Text style={styles.bulkText}>
+                        {selectedIds.length > 0
+                          ? `${selectedIds.length} select kiye — ek saath accept karo (atomic)`
+                          : 'Bulk accept: workers select karo, sab ek saath match honge'}
+                      </Text>
+                      <Button
+                        label={`Bulk accept (${selectedIds.length})`}
+                        size="sm"
+                        icon="people"
+                        disabled={selectedIds.length === 0 || busyId != null}
+                        onPress={() => setBulkOpen(true)}
+                      />
+                    </View>
+                  ) : null}
                   {pending.map(candidate => (
                     <CandidateCard
                       key={candidate.match_id}
@@ -223,6 +359,14 @@ export default function ShiftManageScreen({ navigation, params }: ScreenProps) {
                           {match.counterpart_phone ? (
                             <Text style={styles.phone}>
                               Worker: {formatPhone(match.counterpart_phone)}
+                            </Text>
+                          ) : null}
+                          {match.checked_in_at ? (
+                            <Text style={styles.privacyNote}>
+                              Check-in: {formatTimestamp(match.checked_in_at)}
+                              {match.checked_out_at
+                                ? ` · Check-out: ${formatTimestamp(match.checked_out_at)}`
+                                : ' · abhi shift par hai'}
                             </Text>
                           ) : null}
                           {match.attendance_contest_deadline &&
@@ -297,6 +441,47 @@ export default function ShiftManageScreen({ navigation, params }: ScreenProps) {
           />
 
           <ConfirmDialog
+            visible={bulkOpen}
+            title={`${selectedIds.length} workers ko ek saath accept karein?`}
+            message="Sab ek saath match honge. Atomic hai — capacity, block ya timing clash ho to koi bhi accept nahi hoga."
+            confirmLabel="Haan, sab accept karo"
+            loading={busyId === 'bulk'}
+            onClose={() => setBulkOpen(false)}
+            onConfirm={() => {
+              doBulkAccept().catch(() => setBulkOpen(false));
+            }}
+          />
+          <SafetyActions
+            target={safetyTarget}
+            onClose={() => setSafetyTarget(null)}
+            onBlocked={() => {
+              setSelectedIds([]);
+              reloadAll();
+            }}
+          />
+          {celebration ? (
+            <MatchCelebration
+              visible
+              title={celebration.count > 1 ? `${celebration.count} match ho gaye!` : 'Match ho gaya!'}
+              subtitle="Worker ko khabar gayi hai. Chat me reporting time aur jagah confirm kar do."
+              leftName={user?.business_name || user?.name || 'Tum'}
+              leftPhotoUrl={user?.photo_url}
+              rightName={celebration.workerName}
+              rightPhotoUrl={celebration.workerPhoto}
+              shiftTitle={celebration.shift.title}
+              shiftMeta={`${formatShiftDate(celebration.shift.date)} · ${formatTimeRange(celebration.shift.start_time, celebration.shift.end_time)} · ${celebration.shift.area} · ${formatINR(celebration.shift.pay_inr)}`}
+              primaryLabel="Chat karo"
+              onPrimary={() => {
+                const matchId = celebration.matchId;
+                setCelebration(null);
+                navigation.navigate('Chat', { matchId });
+              }}
+              secondaryLabel="Shift manage karo"
+              onSecondary={() => setCelebration(null)}
+            />
+          ) : null}
+
+          <ConfirmDialog
             visible={attendanceTarget != null}
             title={attendanceTarget?.attended ? 'Attendance lagayein?' : 'No-show lagayein?'}
             message={
@@ -337,5 +522,14 @@ const styles = StyleSheet.create({
   list: { gap: spacing[3] },
   privacyNote: { ...typography.bodySmall, color: colors.textSecondary, marginBottom: spacing[3] },
   matchFooter: { gap: spacing[2] },
+  bulkBar: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 18,
+    padding: spacing[4],
+    gap: spacing[3],
+  },
+  bulkText: { ...typography.body, fontWeight: '700', color: colors.textPrimary },
   phone: { ...typography.body, fontWeight: '600', color: colors.primary },
 });

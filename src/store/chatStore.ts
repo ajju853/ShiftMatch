@@ -8,6 +8,7 @@ import {
   MatchChatConnection,
 } from '../services/websocket';
 import { Match, Message } from '../types/api';
+import { useAuthStore } from './authStore';
 import { CHAT_OPEN_STATUSES } from '../utils/status';
 
 /**
@@ -17,6 +18,8 @@ import { CHAT_OPEN_STATUSES } from '../utils/status';
  */
 export interface ChatRoom {
   matchId: string;
+  /** Counterpart user id (report/block ke liye). */
+  otherUserId: string;
   otherName: string;
   otherPhotoUrl: string | null;
   shiftTitle: string;
@@ -86,6 +89,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         .filter(m => CHAT_OPEN_STATUSES.includes(m.status))
         .map(m => ({
           matchId: m.id,
+          otherUserId:
+            useAuthStore.getState().user?.id === m.worker_id ? m.employer_id : m.worker_id,
           otherName:
             m.counterpart_business_name || m.counterpart_name || 'ShiftMatch user',
           otherPhotoUrl: m.counterpart_photo_url,

@@ -5,7 +5,8 @@ import { IconButton } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
 import { Avatar } from '../components/ui/Badge';
 import { BrandLockup } from '../components/ui/Brand';
-import { colors, spacing, typography } from '../constants/theme';
+import { colors, palette, spacing, typography } from '../constants/theme';
+import { createShadow } from '../utils/platform';
 import { useResponsive } from '../hooks/useResponsive';
 import { useAuthStore } from '../store/authStore';
 import { useNotificationStore } from '../store/notificationStore';
@@ -140,11 +141,11 @@ export const AppShell: React.FC<AppShellProps> = ({
         accessibilityLabel={badge > 0 ? `${dest.label}, ${badge} unread` : dest.label}
         onPress={() => navigate(dest.key)}
         style={({ pressed }) => [styles.bottomItem, pressed && styles.pressed]}>
-        <View>
+        <View style={[styles.bottomIconPill, focused && styles.bottomIconPillFocused]}>
           <Ionicons
             name={focused ? dest.iconFocused : dest.icon}
             size={22}
-            color={focused ? colors.primary : colors.textTertiary}
+            color={focused ? colors.textInverse : colors.textTertiary}
           />
           {badge > 0 ? (
             <View style={styles.bottomBadge}>
@@ -182,7 +183,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       <View style={styles.desktopRoot}>
         <View style={styles.sidebar} accessibilityLabel={`${roleLabel} navigation`}>
           <View style={styles.brandRow}>
-            <BrandLockup onDark size={34} tagline="Find • Hire • Work" />
+            <BrandLockup onDark size={34} tagline="Work Smarter. Earn Better." />
             {bell(true)}
           </View>
           <Text style={styles.roleLabel}>{roleLabel}</Text>
@@ -283,10 +284,10 @@ const styles = StyleSheet.create({
     gap: spacing[3],
     minHeight: 48,
     paddingHorizontal: spacing[3],
-    borderRadius: 10,
-    marginBottom: 2,
+    borderRadius: 14,
+    marginBottom: 3,
   },
-  sidebarItemFocused: { backgroundColor: colors.primary },
+  sidebarItemFocused: { backgroundColor: palette.primary[600], ...createShadow(6, 0.3, 16, 4) },
   sidebarLabel: { ...typography.body, fontSize: 15, color: colors.sidebarText, flex: 1 },
   sidebarLabelFocused: { color: colors.sidebarTextActive, fontWeight: '600' },
   navBadge: {
@@ -294,7 +295,7 @@ const styles = StyleSheet.create({
     height: 20,
     borderRadius: 10,
     paddingHorizontal: 5,
-    backgroundColor: colors.error,
+    backgroundColor: palette.error[600],
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -313,6 +314,7 @@ const styles = StyleSheet.create({
   userName: { ...typography.body, fontWeight: '600', color: colors.textInverse },
   userRole: { ...typography.bodySmall, color: colors.sidebarText },
   topBar: {
+    // compact brand bar; Discover deck gets the viewport
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -324,30 +326,43 @@ const styles = StyleSheet.create({
   bottomBar: {
     flexDirection: 'row',
     backgroundColor: colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingTop: spacing[1],
+    borderWidth: 1,
+    borderColor: 'rgba(15,42,92,0.08)',
+    borderRadius: 28,
+    marginHorizontal: spacing[3],
+    marginBottom: spacing[3],
+    paddingHorizontal: spacing[2],
+    paddingTop: spacing[2],
     paddingBottom: spacing[2],
+    ...createShadow(14, 0.16, 32, 10),
   },
+  bottomIconPill: {
+    width: 48,
+    height: 30,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomIconPillFocused: { backgroundColor: palette.primary[600] },
   bottomItem: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
-    minHeight: 52,
+    minHeight: 54,
     paddingHorizontal: 2,
   },
   bottomLabel: { fontSize: 11, fontWeight: '500', color: colors.textTertiary },
   bottomLabelFocused: { color: colors.primary, fontWeight: '700' },
   bottomBadge: {
     position: 'absolute',
-    top: -4,
-    right: -10,
+    top: -6,
+    right: -4,
     minWidth: 17,
     height: 17,
     borderRadius: 9,
     paddingHorizontal: 4,
-    backgroundColor: colors.error,
+    backgroundColor: palette.error[600],
     alignItems: 'center',
     justifyContent: 'center',
   },

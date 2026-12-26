@@ -90,7 +90,7 @@ export const AdminOverviewScreen: React.FC<ScreenProps> = ({ navigation }) => {
             <KpiCard label="Total users" value={String(m.total_users)} icon="person-outline" hint="Worker + employer + admin" />
           </View>
 
-          <SectionHeader title="Action queues" />
+          <SectionHeader title="Recent Alerts & action queues" />
           <View style={styles.queueRow}>
             <Button
               label={`Disputes review karo (${m.open_disputes} open)`}
@@ -116,7 +116,7 @@ export const AdminOverviewScreen: React.FC<ScreenProps> = ({ navigation }) => {
         </>
       ) : null}
 
-      <SectionHeader title="System health" />
+      <SectionHeader title="Platform Health" />
       <Card>
         {health.isLoading ? (
           <Text style={styles.healthText}>Health check chal raha hai…</Text>

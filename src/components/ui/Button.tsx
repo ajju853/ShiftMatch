@@ -8,7 +8,8 @@ import {
   ViewStyle,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { borderRadius, colors, palette, spacing, typography } from '../../constants/theme';
+import { colors, palette, spacing, typography } from '../../constants/theme';
+import { createShadow } from '../../utils/platform';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'destructive' | 'ghost' | 'success';
 export type ButtonSize = 'md' | 'sm';
@@ -31,20 +32,20 @@ const VARIANTS: Record<
   { bg: string; bgHover: string; bgPressed: string; fg: string; border: string }
 > = {
   primary: {
-    bg: colors.primary, bgHover: palette.primary[700], bgPressed: palette.primary[800],
-    fg: colors.textInverse, border: colors.primary,
+    bg: palette.primary[600], bgHover: palette.primary[700], bgPressed: palette.primary[800],
+    fg: colors.textInverse, border: palette.primary[600],
   },
   secondary: {
-    bg: colors.surface, bgHover: palette.neutral[50], bgPressed: palette.neutral[100],
-    fg: colors.primary, border: palette.neutral[300],
+    bg: colors.surfaceAlt, bgHover: '#232C55', bgPressed: '#2A3565',
+    fg: colors.primary, border: colors.border,
   },
   destructive: {
-    bg: colors.error, bgHover: palette.error[700], bgPressed: palette.error[800],
-    fg: colors.textInverse, border: colors.error,
+    bg: palette.error[600], bgHover: palette.error[700], bgPressed: palette.error[800],
+    fg: colors.textInverse, border: palette.error[600],
   },
   success: {
-    bg: colors.successDark, bgHover: palette.success[800], bgPressed: palette.success[900],
-    fg: colors.textInverse, border: colors.successDark,
+    bg: palette.success[700], bgHover: palette.success[800], bgPressed: palette.success[900],
+    fg: colors.textInverse, border: palette.success[700],
   },
   ghost: {
     bg: 'transparent', bgHover: palette.primary[50], bgPressed: palette.primary[100],
@@ -190,14 +191,14 @@ export const IconButton: React.FC<IconButtonProps> = ({
 
 const styles = StyleSheet.create({
   base: {
-    borderRadius: borderRadius.lg,
+    borderRadius: 999,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing[5],
   },
-  md: { minHeight: 48 },
-  sm: { minHeight: 44, paddingHorizontal: spacing[4] },
+  md: { minHeight: 52, ...createShadow(6, 0.14, 16, 4) },
+  sm: { minHeight: 44, paddingHorizontal: spacing[4], ...createShadow(3, 0.08, 10, 2) },
   content: { flexDirection: 'row', alignItems: 'center', gap: spacing[2] },
   focusRing: {
     borderColor: colors.borderFocus,
@@ -206,7 +207,7 @@ const styles = StyleSheet.create({
   iconButton: {
     width: 44,
     height: 44,
-    borderRadius: borderRadius.full,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -218,7 +219,7 @@ const styles = StyleSheet.create({
     height: 18,
     borderRadius: 9,
     paddingHorizontal: 4,
-    backgroundColor: colors.error,
+    backgroundColor: palette.error[600],
     alignItems: 'center',
     justifyContent: 'center',
   },

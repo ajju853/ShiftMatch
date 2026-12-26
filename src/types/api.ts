@@ -17,7 +17,7 @@ export type ShiftCategory =
   | 'retail'
   | 'other';
 
-export type ShiftStatus = 'open' | 'cancelled' | 'hidden';
+export type ShiftStatus = 'open' | 'paused' | 'cancelled' | 'hidden';
 
 export type SwipeAction = 'like' | 'pass' | 'super_like';
 
@@ -145,6 +145,9 @@ export interface Shift {
   late_cancellation: boolean;
   /** Worker feed me compatibility score (0-100), warna null. */
   score: number | null;
+  /** Area-centroid approx distance (Phase 9); sirf worker lat/lng bhejne par,
+   *  warna null. Exact venue distance kabhi nahi (privacy). */
+  distance_km: number | null;
   created_at: string;
 }
 
@@ -206,6 +209,9 @@ export interface Match {
   late_cancellation: boolean;
   /** Set on attended/no_show; worker may contest until this instant. */
   attendance_contest_deadline: string | null;
+  /** Worker check-in/out (Phase 9); coarse location sirf consent par server par. */
+  checked_in_at: string | null;
+  checked_out_at: string | null;
   unread_count: number;
   created_at: string;
 }
@@ -393,4 +399,53 @@ export interface ApiErrorEnvelope {
 export interface Page<T> {
   items: T[];
   total: number;
+}
+
+// ------------------------------------------------------------------ Phase 9
+export type ReportReason =
+  | 'harassment'
+  | 'spam'
+  | 'fraud'
+  | 'no_show_pattern'
+  | 'payment_issue'
+  | 'safety'
+  | 'other';
+
+export interface ReportInput {
+  reported_user_id: string;
+  reason: ReportReason;
+  description?: string;
+  match_id?: string;
+  shift_id?: string;
+}
+
+export interface UserReport {
+  id: string;
+  reporter_id: string;
+  reported_user_id: string;
+  match_id: string | null;
+  shift_id: string | null;
+  reason: ReportReason;
+  description: string;
+  status: 'open' | 'reviewed' | 'dismissed' | 'actioned';
+  resolution: string | null;
+  created_at: string;
+}
+
+export interface UserBlock {
+  blocker_id: string;
+  blocked_user_id: string;
+  created_at: string;
+}
+
+export interface BulkAcceptResult {
+  shift_id: string;
+  accepted_count: number;
+  accepted: Match[];
+}
+
+export interface CheckInInput {
+  lat?: number;
+  lng?: number;
+  location_consent?: boolean;
 }

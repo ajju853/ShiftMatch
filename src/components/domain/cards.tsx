@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { Avatar, Badge, MatchScoreBadge, StatusBadge, VerifiedBadge } from '../ui/Badge';
-import { borderRadius, colors, spacing, typography } from '../../constants/theme';
+import { colors, discover, spacing, typography } from '../../constants/theme';
 import { Candidate, Match, Shift } from '../../types/api';
 import { formatINR, formatShiftDate, formatTimeRange } from '../../utils/format';
 import { CATEGORY_LABEL, MATCH_STATUS, SHIFT_STATUS } from '../../utils/status';
@@ -28,6 +28,12 @@ export const ShiftCard: React.FC<ShiftCardProps> = ({ shift, onPress, footer, sh
   const employer = shift.employer_business_name || shift.employer_name || 'Employer';
   const content = (
     <View style={styles.card}>
+      <View
+        style={[
+          styles.accentStrip,
+          { backgroundColor: discover.categoryArt[shift.category].vivid },
+        ]}
+      />
       <View style={styles.cardTop}>
         <Avatar name={employer} photoUrl={shift.employer_photo_url} size={44} />
         <View style={styles.cardTopText}>
@@ -61,7 +67,14 @@ export const ShiftCard: React.FC<ShiftCardProps> = ({ shift, onPress, footer, sh
         icon="calendar-outline"
         text={`${formatShiftDate(shift.date)} · ${formatTimeRange(shift.start_time, shift.end_time)}`}
       />
-      <MetaRow icon="location-outline" text={`${shift.area}, ${shift.city}`} />
+      <MetaRow
+        icon="location-outline"
+        text={
+          shift.distance_km != null
+            ? `~${shift.distance_km} km · ${shift.area}, ${shift.city}`
+            : `${shift.area}, ${shift.city}`
+        }
+      />
       {shift.language ? <MetaRow icon="chatbubbles-outline" text={`Language: ${shift.language}`} /> : null}
 
       {shift.required_skills.length > 0 ? (
@@ -191,6 +204,13 @@ export const MatchCard: React.FC<MatchCardProps> = ({ match, counterpartLabel, o
           />
         </>
       ) : null}
+      {match.checked_in_at ? (
+        <Badge
+          label={match.checked_out_at ? 'Check-out ho gaya' : 'Check-in ho gaya'}
+          tone="success"
+          icon="checkmark-circle"
+        />
+      ) : null}
       <Text style={styles.hint}>{meta.hint}</Text>
     </View>
   );
@@ -219,21 +239,28 @@ export const MatchCard: React.FC<MatchCardProps> = ({ match, counterpartLabel, o
 const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
-    borderRadius: borderRadius.lg,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing[4],
+    borderColor: 'rgba(15,42,92,0.08)',
+    padding: spacing[5],
     gap: spacing[2],
-    ...createShadow(1, 0.05, 4, 1),
+    ...createShadow(5, 0.07, 20, 3),
+  },
+  accentStrip: {
+    height: 5,
+    borderRadius: 999,
+    marginHorizontal: -spacing[2],
+    marginTop: -spacing[2],
+    marginBottom: spacing[2],
   },
   footerWrap: { marginTop: spacing[2] },
   cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing[3] },
   cardTopText: { flex: 1, gap: 2 },
-  title: { ...typography.subtitle, fontWeight: '600', color: colors.textPrimary },
+  title: { fontSize: 17, fontWeight: '700', letterSpacing: -0.2, color: colors.textPrimary },
   employerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2], flexWrap: 'wrap' },
   employer: { ...typography.body, color: colors.textSecondary },
   payBlock: { alignItems: 'flex-end' },
-  pay: { fontSize: 18, fontWeight: '700', color: colors.primary },
+  pay: { fontSize: 20, fontWeight: '800', letterSpacing: -0.4, color: colors.primary },
   payUnit: { ...typography.bodySmall, color: colors.textTertiary },
   badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },

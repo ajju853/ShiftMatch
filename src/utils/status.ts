@@ -5,6 +5,7 @@ import {
   FeeStatus,
   InvoiceStatus,
   MatchStatus,
+  ReportReason,
   ShiftCategory,
   ShiftStatus,
 } from '../types/api';
@@ -84,6 +85,7 @@ export const MATCH_STATUS: Record<MatchStatus, StatusMeta> = {
 
 export const SHIFT_STATUS: Record<ShiftStatus, StatusMeta> = {
   open: { label: 'Open — applications chal rahi hain', labelEn: 'Open', tone: 'success', hint: 'Workers apply kar sakte hain.' },
+  paused: { label: 'Paused — applications band', labelEn: 'Paused', tone: 'warning', hint: 'Employer ne filhaal roki hai; resume par feed me wapas aayegi.' },
   cancelled: { label: 'Cancel ho gayi', labelEn: 'Cancelled', tone: 'error', hint: 'Ye shift ab nahi hogi.' },
   hidden: {
     label: 'Admin ne hide ki hai',
@@ -171,4 +173,14 @@ export const PHONE_REVEALED_STATUSES: MatchStatus[] = [
   'confirmed',
   'attended',
   'no_show',
+];
+
+export const REPORT_REASONS: { code: ReportReason; label: string }[] = [
+  { code: 'harassment', label: 'Badtameezi / harassment' },
+  { code: 'fraud', label: 'Fraud / jhoothi jaankari' },
+  { code: 'payment_issue', label: 'Payment ki dikkat' },
+  { code: 'no_show_pattern', label: 'Baar-baar no-show / gayab' },
+  { code: 'safety', label: 'Safety ki chinta' },
+  { code: 'spam', label: 'Spam' },
+  { code: 'other', label: 'Kuch aur' },
 ];

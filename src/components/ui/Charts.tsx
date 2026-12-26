@@ -22,7 +22,7 @@ export const KpiCard: React.FC<KpiCardProps> = ({ label, value, icon, hint, onPr
   const content = (
     <View style={[styles.kpi, style]}>
       <View style={styles.kpiTop}>
-        <Text style={styles.kpiLabel} numberOfLines={1}>
+        <Text style={styles.kpiLabel} numberOfLines={2}>
           {label}
         </Text>
         <View style={styles.kpiIcon}>

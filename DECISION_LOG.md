@@ -27,3 +27,10 @@ New reference board docs/ui/reference/image-dc74c420.png (dark navy/purple premi
 "Work Smarter. Earn Better."). Redesign significantly better, do not copy.
 CONFLICT: reference shows worker "Upgrade to Premium/Go Premium" — NOT implemented,
 workers never pay (standing business rule). Light+dark themes where useful.
+
+## 2026-12-26 — Redesign implementation decisions (UI team)
+Dark navy/purple is the primary identity (light toggle not wired; semantic tokens
+make it a future token swap). Reference "Boost" action omitted: super-like already
+has the honest backend effect (employer candidate list sorts super-like first),
+so a separate boost would be a dead/duplicate button. "Trending" badge rendered as
+"Top match" derived from real match score ≥85 — no invented popularity.

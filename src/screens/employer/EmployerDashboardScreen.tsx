@@ -66,8 +66,8 @@ export default function EmployerDashboardScreen({ navigation }: ScreenProps) {
         activity.reload();
       }}>
       <PageHeader
-        title={`Good morning, ${user?.business_name || user?.name || 'Employer'}`}
-        subtitle="Aaj ki hiring ek nazar me"
+        title={`Welcome back, ${user?.business_name || user?.name || 'Employer'}!`}
+        subtitle="Hire • Manage • Grow — aaj ki hiring ek nazar me"
         right={
           <Button
             label="Shift post karo"
@@ -158,6 +158,12 @@ export default function EmployerDashboardScreen({ navigation }: ScreenProps) {
 
           <View style={[styles.columns, isDesktop && styles.columnsDesktop]}>
             <View style={styles.columnMain}>
+              <SectionHeader title="Hiring Overview" />
+              <BarChart
+                title="Applications — pichle 7 din (asal match timestamps)"
+                data={dayBars}
+                emptyMessage="Pichle 7 din me koi application nahi aayi."
+              />
               <SectionHeader
                 title="Upcoming shifts"
                 actionLabel="Sab shifts"
@@ -183,16 +189,6 @@ export default function EmployerDashboardScreen({ navigation }: ScreenProps) {
                   ))}
                 </View>
               )}
-              {isDesktop ? (
-                <>
-                  <SectionHeader title="Applications — pichle 7 din" />
-                  <BarChart
-                    title="Roz kitni applications aayi"
-                    data={dayBars}
-                    emptyMessage="Pichle 7 din me koi application nahi aayi."
-                  />
-                </>
-              ) : null}
             </View>
 
             <View style={styles.columnSide}>

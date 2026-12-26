@@ -17,7 +17,7 @@ import {
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { ApiError } from '../../api/client';
-import { borderRadius, colors, spacing, typography, zIndex } from '../../constants/theme';
+import { borderRadius, colors, palette, spacing, typography, zIndex } from '../../constants/theme';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { createShadow, USE_NATIVE_DRIVER } from '../../utils/platform';
 import { Button } from './Button';
@@ -86,6 +86,8 @@ interface EmptyStateProps {
   message: string;
   actionLabel?: string;
   onAction?: () => void;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
 }
 
 /** Designed empty state: why it's empty + next action. */
@@ -95,6 +97,8 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   message,
   actionLabel,
   onAction,
+  secondaryActionLabel,
+  onSecondaryAction,
 }) => (
   <View style={styles.center}>
     <View style={styles.emptyIcon}>
@@ -106,6 +110,14 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     <Text style={styles.emptyMessage}>{message}</Text>
     {actionLabel && onAction ? (
       <Button label={actionLabel} onPress={onAction} style={styles.emptyAction} />
+    ) : null}
+    {secondaryActionLabel && onSecondaryAction ? (
+      <Button
+        label={secondaryActionLabel}
+        variant="ghost"
+        onPress={onSecondaryAction}
+        style={styles.emptySecondary}
+      />
     ) : null}
   </View>
 );
@@ -154,6 +166,8 @@ export const Banner: React.FC<{
   message: string;
   actionLabel?: string;
   onAction?: () => void;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
 }> = ({ tone, message, actionLabel, onAction }) => {
   const paletteMap = {
     warning: { bg: colors.warningBackground, fg: colors.warningDark, icon: 'warning-outline' },
@@ -260,9 +274,11 @@ const styles = StyleSheet.create({
   },
   centerText: { ...typography.body, color: colors.textSecondary, marginTop: spacing[3] },
   emptyIcon: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    borderWidth: 6,
+    borderColor: palette.primary[100],
     backgroundColor: colors.chipBackground,
     alignItems: 'center',
     justifyContent: 'center',
@@ -277,14 +293,15 @@ const styles = StyleSheet.create({
     marginTop: spacing[2],
     maxWidth: 420,
   },
-  emptyAction: { marginTop: spacing[5], minWidth: 200 },
+  emptyAction: { marginTop: spacing[5], minWidth: 220 },
+  emptySecondary: { marginTop: spacing[1], minWidth: 220 },
   errorCode: { ...typography.bodySmall, color: colors.textTertiary, marginTop: spacing[2] },
   skeletonList: { gap: spacing[3] },
   skeletonCard: {
     backgroundColor: colors.surface,
-    borderRadius: borderRadius.lg,
-    padding: spacing[4],
-    gap: spacing[2],
+    borderRadius: 20,
+    padding: spacing[5],
+    gap: spacing[3],
     borderWidth: 1,
     borderColor: colors.borderLight,
   },
@@ -320,14 +337,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing[2],
-    borderRadius: borderRadius.lg,
+    borderRadius: 999,
     paddingHorizontal: spacing[4],
     paddingVertical: spacing[3],
     maxWidth: 520,
     ...createShadow(4, 0.16, 16, 6),
   },
-  toastSuccess: { backgroundColor: colors.successDark },
-  toastInfo: { backgroundColor: colors.textPrimary },
-  toastError: { backgroundColor: colors.errorDark },
+  toastSuccess: { backgroundColor: palette.success[700] },
+  toastInfo: { backgroundColor: palette.primary[700] },
+  toastError: { backgroundColor: palette.error[700] },
   toastText: { ...typography.body, color: colors.textInverse, fontWeight: '600', flexShrink: 1 },
 });

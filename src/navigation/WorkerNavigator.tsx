@@ -19,7 +19,7 @@ import { Destination } from './types';
 const DESTINATIONS: Destination[] = [
   { key: 'Home', label: 'Home', icon: 'home-outline', iconFocused: 'home', component: WorkerHomeScreen, primary: true },
   { key: 'Discover', label: 'Discover', icon: 'compass-outline', iconFocused: 'compass', component: DiscoverScreen, primary: true },
-  { key: 'Bookings', label: 'Bookings', icon: 'calendar-outline', iconFocused: 'calendar', component: BookingsScreen, primary: true },
+  { key: 'Bookings', label: 'My Shifts', icon: 'calendar-outline', iconFocused: 'calendar', component: BookingsScreen, primary: true },
   { key: 'Chat', label: 'Chat', icon: 'chatbubbles-outline', iconFocused: 'chatbubbles', component: ChatScreen, primary: true, badge: 'chat' },
   { key: 'Profile', label: 'Profile', icon: 'person-outline', iconFocused: 'person', component: ProfileScreen, primary: true },
   { key: 'Applications', label: 'Applications', icon: 'hourglass-outline', iconFocused: 'hourglass', component: ApplicationsScreen },

@@ -3,6 +3,8 @@ import { StyleSheet, View } from 'react-native';
 import { shiftsApi } from '../../api/shifts';
 import { ShiftCard } from '../../components/domain/cards';
 import { Button } from '../../components/ui/Button';
+import { apiErrorMessage } from '../../api/client';
+import { useToast } from '../../components/ui/Feedback';
 import { CardSkeletonList, EmptyState, ErrorState } from '../../components/ui/Feedback';
 import { PageHeader, Screen } from '../../components/ui/Screen';
 import { SegmentedControl } from '../../components/ui/Select';
@@ -17,7 +19,9 @@ type Tab = 'active' | 'past' | 'cancelled';
 
 /** Employer shift management list (SCR-012). */
 export default function ShiftsScreen({ navigation }: ScreenProps) {
+  const toast = useToast();
   const { isDesktop } = useResponsive();
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('active');
   const [search, setSearch] = useState('');
   const { data, error, isLoading, isRefreshing, reload } = useAsync(
@@ -25,11 +29,28 @@ export default function ShiftsScreen({ navigation }: ScreenProps) {
     [],
   );
   const all = data?.items ?? [];
-  const active = all.filter(s => s.status === 'open' && daysUntilIST(s.date) >= 0);
+  const active = all.filter(s => (s.status === 'open' || s.status === 'paused') && daysUntilIST(s.date) >= 0);
   const past = all.filter(s => s.status !== 'cancelled' && daysUntilIST(s.date) < 0);
   const cancelled = all.filter(s => s.status === 'cancelled' || s.status === 'hidden');
   const base = tab === 'active' ? active : tab === 'past' ? past : cancelled;
   const q = search.trim().toLowerCase();
+  const togglePause = async (shiftId: string, paused: boolean) => {
+    setBusyId(shiftId);
+    try {
+      if (paused) {
+        await shiftsApi.resume(shiftId);
+        toast('Shift resume ho gayi — feed me wapas hai.');
+      } else {
+        await shiftsApi.pause(shiftId);
+        toast('Shift pause ho gayi — applications safe hain.', 'info');
+      }
+      reload();
+    } catch (e) {
+      toast(apiErrorMessage(e), 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
   const visible = q
     ? base.filter(s => s.title.toLowerCase().includes(q) || s.area.toLowerCase().includes(q))
     : base;
@@ -103,6 +124,18 @@ export default function ShiftsScreen({ navigation }: ScreenProps) {
                         }
                         style={styles.flex}
                       />
+                      {shift.status === 'open' || shift.status === 'paused' ? (
+                        <Button
+                          label={shift.status === 'paused' ? 'Resume' : 'Pause'}
+                          variant="secondary"
+                          size="sm"
+                          icon={shift.status === 'paused' ? 'play-circle-outline' : 'pause-circle-outline'}
+                          loading={busyId === shift.id}
+                          disabled={busyId != null}
+                          onPress={() => togglePause(shift.id, shift.status === 'paused')}
+                          style={styles.flex}
+                        />
+                      ) : null}
                     </View>
                   }
                 />
@@ -121,6 +154,6 @@ const styles = StyleSheet.create({
   grid: { gap: spacing[3] },
   gridDesktop: { flexDirection: 'row', flexWrap: 'wrap' },
   cell: { width: '48.5%' },
-  cardActions: { flexDirection: 'row', gap: spacing[2], marginTop: spacing[2] },
+  cardActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2], marginTop: spacing[2] },
   flex: { flex: 1 },
 });

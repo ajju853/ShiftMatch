@@ -1,116 +1,35 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
+<html lang="en"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>ShiftMatch — Product Design Board (Phase 8 evidence)</title>
+<title>ShiftMatch — Product Design Board (dark premium redesign)</title>
 <style>
-  :root { --navy:#0A1F44; --blue:#2563EB; --bg:#EDF2F9; --ink:#10233F; --muted:#52657F; --line:#D7E1EF; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif; background:var(--bg); color:var(--ink); }
-  header { background:var(--navy); color:#fff; padding:48px 40px 36px; }
-  header h1 { margin:0 0 8px; font-size:40px; letter-spacing:-.5px; }
-  header h1 span { color:#7FB0FF; }
-  header p { margin:4px 0; color:#C7D6F2; max-width:900px; line-height:1.55; }
-  .rules { display:flex; flex-wrap:wrap; gap:8px; margin-top:18px; }
-  .rules span { border:1px solid rgba(255,255,255,.25); border-radius:999px; padding:6px 12px; font-size:13px; color:#E6EEFC; }
-  main { padding:32px 40px 64px; }
-  section { margin-bottom:56px; }
-  h2 { font-size:26px; margin:0 0 6px; }
-  .sub { color:var(--muted); margin:0 0 20px; line-height:1.5; max-width:900px; }
-  .row { display:flex; gap:20px; overflow-x:auto; padding-bottom:12px; }
-  figure { margin:0; flex:0 0 auto; background:#fff; border:1px solid var(--line); border-radius:16px; padding:12px; }
-  figure img { display:block; border-radius:10px; border:1px solid var(--line); }
-  .mobile img { width:300px; }
-  .desktop img { width:640px; }
-  figcaption { padding:10px 4px 2px; font-size:13px; color:var(--muted); }
-  figcaption b { color:var(--ink); display:block; font-size:14px; }
-  table { border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; width:100%; max-width:1100px; }
-  th, td { text-align:left; padding:10px 14px; border-bottom:1px solid var(--line); font-size:14px; }
-  th { background:#F4F8FE; }
-  .ok { color:#067647; font-weight:700; } .part { color:#B54708; font-weight:700; } .plan { color:#6941C6; font-weight:700; }
-  footer { padding:0 40px 48px; color:var(--muted); font-size:13px; line-height:1.6; }
-</style>
-</head>
-<body>
-<header>
-  <h1>Shift<span>Match</span> — Product Design Board</h1>
-  <p>Phase 8 evidence: actual implemented screens captured headless (Chrome/CDP)
-     against the seeded local backend — real OTP login, real API data, no mockups.
-     Mobile 390×844, desktop 1440×900. Two public roles; admin internal only.</p>
-  <div class="rules">
-    <span>Worker hamesha free</span><span>Fee sirf attendance-confirmed shift par (₹199)</span>
-    <span>Phone match ke baad hi</span><span>Capacity se zyada confirm nahi — standby</span>
-    <span>Wages employer seedha deta hai</span><span>Match ≠ booking</span>
-  </div>
-</header>
-<main>
-  <section>
-    <h2>Worker Mobile journey</h2>
-    <p class="sub">Welcome → home (completion, recommended match%) → discover → bookings → chat → profile → notifications.</p>
-    <div class="row">
-      <figure class="mobile"><img src="screenshots/welcome-worker-mobile.png" alt="Welcome" /><figcaption><b>Welcome</b>Find Flexible Shifts Near You</figcaption></figure>
-      <figure class="mobile"><img src="screenshots/home-worker-mobile.png" alt="Worker home" /><figcaption><b>Home</b>Pending applications, recommended shifts</figcaption></figure>
-      <figure class="mobile"><img src="screenshots/discover-worker-mobile.png" alt="Discover" /><figcaption><b>Discover</b>Swipe deck + filters</figcaption></figure>
-      <figure class="mobile"><img src="screenshots/bookings-worker-mobile.png" alt="Bookings" /><figcaption><b>Bookings</b>Match ≠ booking</figcaption></figure>
-      <figure class="mobile"><img src="screenshots/chat-worker-mobile.png" alt="Chat" /><figcaption><b>Chat</b>Unread, receipts, reconnect</figcaption></figure>
-      <figure class="mobile"><img src="screenshots/profile-worker-mobile.png" alt="Profile" /><figcaption><b>Profile</b>Completion, photo, settings</figcaption></figure>
-      <figure class="mobile"><img src="screenshots/notifications-worker-mobile.png" alt="Notifications" /><figcaption><b>Notifications</b>Bell works, badge, deep links</figcaption></figure>
-    </div>
-  </section>
-  <section>
-    <h2>Employer Mobile</h2>
-    <p class="sub">Dashboard stat cards, activity, quick actions; shifts management.</p>
-    <div class="row">
-      <figure class="mobile"><img src="screenshots/dashboard-employer-mobile.png" alt="Employer dashboard mobile" /><figcaption><b>Dashboard</b>Real KPIs</figcaption></figure>
-      <figure class="mobile"><img src="screenshots/shifts-employer-mobile.png" alt="Employer shifts mobile" /><figcaption><b>Shifts</b>Active / past / cancelled</figcaption></figure>
-    </div>
-  </section>
-  <section>
-    <h2>Worker Web</h2>
-    <p class="sub">Dark navy sidebar, search + categories, top matches, honest recorded-pay earnings.</p>
-    <div class="row">
-      <figure class="desktop"><img src="screenshots/home-worker-desktop.png" alt="Worker home desktop" /><figcaption><b>Home</b>Sidebar shell</figcaption></figure>
-      <figure class="desktop"><img src="screenshots/discover-worker-desktop.png" alt="Discover desktop" /><figcaption><b>Discover</b>Filters + list/swipe</figcaption></figure>
-      <figure class="desktop"><img src="screenshots/earnings-worker-desktop.png" alt="Earnings desktop" /><figcaption><b>Earnings</b>Recorded pay, no fake wallet</figcaption></figure>
-    </div>
-  </section>
-  <section>
-    <h2>Employer Web</h2>
-    <p class="sub">KPI cards (no invented trends), upcoming shifts, applicants public-profile only, billing/invoices.</p>
-    <div class="row">
-      <figure class="desktop"><img src="screenshots/dashboard-employer-desktop.png" alt="Employer dashboard" /><figcaption><b>Dashboard</b>KPIs + activity</figcaption></figure>
-      <figure class="desktop"><img src="screenshots/shifts-employer-desktop.png" alt="Employer shifts" /><figcaption><b>Shifts</b>Manage / duplicate / cancel</figcaption></figure>
-      <figure class="desktop"><img src="screenshots/applicants-employer-desktop.png" alt="Applicants" /><figcaption><b>Applicants</b>Compare up to 3, phone post-accept</figcaption></figure>
-      <figure class="desktop"><img src="screenshots/billing-employer-desktop.png" alt="Billing" /><figcaption><b>Billing</b>Fees, invoices, sandbox pay, refunds</figcaption></figure>
-    </div>
-  </section>
-  <section>
-    <h2>Admin Web (internal)</h2>
-    <p class="sub">Platform KPIs, users, disputes with fee action, finance reconciliation. Never public registration.</p>
-    <div class="row">
-      <figure class="desktop"><img src="screenshots/overview-admin-desktop.png" alt="Admin overview" /><figcaption><b>Overview</b>Metrics + real /health</figcaption></figure>
-      <figure class="desktop"><img src="screenshots/users-admin-desktop.png" alt="Admin users" /><figcaption><b>Users</b>Suspend / verify</figcaption></figure>
-      <figure class="desktop"><img src="screenshots/disputes-admin-desktop.png" alt="Admin disputes" /><figcaption><b>Disputes</b>Resolve + fee_action</figcaption></figure>
-      <figure class="desktop"><img src="screenshots/finance-admin-desktop.png" alt="Admin finance" /><figcaption><b>Finance</b>Waive + refund approve/process</figcaption></figure>
-    </div>
-  </section>
-  <section>
-    <h2>Complete screen inventory (status)</h2>
-    <p class="sub">Full table with backend dependencies: docs/ui/UI_IMPLEMENTATION_REPORT.md.
-       Planned = no backend API yet, never faked.</p>
-    <table>
-      <tr><th>Area</th><th>Implemented</th><th>Partial</th><th>Planned (backend P1)</th></tr>
-      <tr><td>Worker</td><td class="ok">Auth, onboarding, home, discover+filters, detail, applications, bookings+reconfirm, chat, notifications, profile, availability, help/disputes, privacy, deletion</td><td class="part">Earnings (recorded pay), native photo picker</td><td class="plan">Check-in/out, report/block</td></tr>
-      <tr><td>Employer</td><td class="ok">Dashboard, wizard create/edit/duplicate/cancel, shifts+manage, applicants+compare, standby, schedule+bulk attendance, chat, billing/invoices/refund, settings</td><td class="part">Analytics, workforce, verification queue</td><td class="plan">Pause shift, GST documents, bulk accept, team roles</td></tr>
-      <tr><td>Admin</td><td class="ok">Overview, users, verification, moderation, disputes, fees/waive, refunds, audit</td><td class="part">Reports, permissions structure</td><td class="plan">Fraud queue, platform config, sub-role enforcement</td></tr>
-    </table>
-  </section>
+:root{--bg:#070B21;--surface:#111936;--ink:#F5F7FF;--muted:#B9C2E4;--line:#26315E}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:linear-gradient(150deg,#120D33,#2E1065 60%,#7C3AED 140%);padding:48px 40px 36px}
+header h1{margin:0 0 8px;font-size:40px;letter-spacing:-.5px}header h1 span{color:#C4B5FD}
+header p{margin:4px 0;color:var(--muted);max-width:920px;line-height:1.55}
+.rules{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.rules span{border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:6px 12px;font-size:13px}
+main{padding:32px 40px 64px}section{margin-bottom:56px}h2{font-size:26px;margin:0 0 6px}
+.sub{color:var(--muted);margin:0 0 20px;line-height:1.5;max-width:920px}
+.row{display:flex;gap:20px;overflow-x:auto;padding-bottom:12px}
+figure{margin:0;flex:0 0 auto;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:12px}
+figure img{display:block;border-radius:12px;border:1px solid var(--line)}
+.mobile img{width:290px}.desktop img{width:640px}
+figcaption{padding:10px 4px 2px;font-size:13px;color:var(--muted)}
+figcaption b{color:var(--ink);display:block;font-size:14px}
+footer{padding:0 40px 48px;color:var(--muted);font-size:13px;line-height:1.6}
+</style></head><body>
+<header><h1>Shift<span>Match</span> — Product Design Board</h1>
+<p><b>Work Smarter. Earn Better.</b> Dark navy/purple premium redesign evidence: actual implemented screens captured headless (Chrome/CDP) against the seeded local backend — real OTP login, real API data, no mockups. Mobile 390x844, desktop/web 1440x900. Two public roles; admin internal only.</p>
+<div class="rules"><span>Workers never pay — no Premium upsell</span><span>Like = application; booking after employer accept + reconfirm</span><span>Phone / exact venue private before match</span><span>Employer pays wages directly; fee only on attended filled shift</span><span>Super like = employer list me pehle (real backend sorting)</span></div>
+</header><main>
+<section><h2>Welcome</h2><p class="sub">Splash + phone entry. OTP login, worker-free promise up front.</p><div class="row"><figure class="mobile"><img src="screenshots/welcome-mobile.png" alt="Welcome — mobile" /><figcaption><b>Welcome — mobile</b>welcome-mobile.png</figcaption></figure><figure class="desktop"><img src="screenshots/welcome-desktop.png" alt="Welcome — desktop/web" /><figcaption><b>Welcome — desktop/web</b>welcome-desktop.png</figcaption></figure></div></section>
+<section><h2>Worker — Discover swipe</h2><p class="sub">Premium full-screen deck: code-drawn category hero, Top-match pill, verified employer, pay, date/time IST, area, skills. Drag physics, stamps, stack peek, undo, keyboard on web.</p><div class="row"><figure class="mobile"><img src="screenshots/discover-worker-mobile.png" alt="Discover swipe card — mobile 390x844" /><figcaption><b>Discover swipe card — mobile 390x844</b>discover-worker-mobile.png</figcaption></figure><figure class="mobile"><img src="screenshots/discover-swipe-stamp-mobile.png" alt="Mid-drag LIKE stamp + stack peek" /><figcaption><b>Mid-drag LIKE stamp + stack peek</b>discover-swipe-stamp-mobile.png</figcaption></figure><figure class="desktop"><img src="screenshots/discover-worker-desktop.png" alt="Discover — desktop/web 1440x900" /><figcaption><b>Discover — desktop/web 1440x900</b>discover-worker-desktop.png</figcaption></figure><figure class="mobile"><img src="screenshots/shift-detail-worker-mobile.png" alt="Shift detail + Apply Now — mobile" /><figcaption><b>Shift detail + Apply Now — mobile</b>shift-detail-worker-mobile.png</figcaption></figure></div></section>
+<section><h2>Worker — home & more</h2><p class="sub">Gradient hero, search, categories, Top matches, My Shifts, chat, profile, earnings.</p><div class="row"><figure class="mobile"><img src="screenshots/home-worker-mobile.png" alt="Worker home — mobile" /><figcaption><b>Worker home — mobile</b>home-worker-mobile.png</figcaption></figure><figure class="desktop"><img src="screenshots/home-worker-desktop.png" alt="Worker home — desktop/web" /><figcaption><b>Worker home — desktop/web</b>home-worker-desktop.png</figcaption></figure><figure class="mobile"><img src="screenshots/bookings-worker-mobile.png" alt="My Shifts — mobile" /><figcaption><b>My Shifts — mobile</b>bookings-worker-mobile.png</figcaption></figure><figure class="mobile"><img src="screenshots/chat-worker-mobile.png" alt="Chat — mobile" /><figcaption><b>Chat — mobile</b>chat-worker-mobile.png</figcaption></figure><figure class="mobile"><img src="screenshots/profile-worker-mobile.png" alt="Profile — mobile" /><figcaption><b>Profile — mobile</b>profile-worker-mobile.png</figcaption></figure><figure class="desktop"><img src="screenshots/earnings-worker-desktop.png" alt="Earnings — desktop" /><figcaption><b>Earnings — desktop</b>earnings-worker-desktop.png</figcaption></figure></div></section>
+<section><h2>Match celebration</h2><p class="sub">Only on real accept/match — captured from an actual bulk-accept of 2 applicants against the seeded backend.</p><div class="row"><figure class="desktop"><img src="screenshots/match-celebration-employer-desktop.png" alt="It's a match — desktop" /><figcaption><b>It's a match — desktop</b>match-celebration-employer-desktop.png</figcaption></figure><figure class="desktop"><img src="screenshots/applicants-bulk-accept-desktop.png" alt="Applicants + bulk accept — desktop" /><figcaption><b>Applicants + bulk accept — desktop</b>applicants-bulk-accept-desktop.png</figcaption></figure></div></section>
+<section><h2>Employer</h2><p class="sub">Welcome-back dashboard, KPIs, Hiring Overview (real application timestamps), Upcoming shifts, billing. Fee only on attendance.</p><div class="row"><figure class="desktop"><img src="screenshots/dashboard-employer-desktop.png" alt="Employer dashboard — desktop/web" /><figcaption><b>Employer dashboard — desktop/web</b>dashboard-employer-desktop.png</figcaption></figure><figure class="mobile"><img src="screenshots/dashboard-employer-mobile.png" alt="Employer dashboard — mobile" /><figcaption><b>Employer dashboard — mobile</b>dashboard-employer-mobile.png</figcaption></figure><figure class="desktop"><img src="screenshots/shifts-employer-desktop.png" alt="Employer shifts — desktop" /><figcaption><b>Employer shifts — desktop</b>shifts-employer-desktop.png</figcaption></figure><figure class="desktop"><img src="screenshots/billing-employer-desktop.png" alt="Billing — desktop" /><figcaption><b>Billing — desktop</b>billing-employer-desktop.png</figcaption></figure></div></section>
+<section><h2>Admin (internal only)</h2><p class="sub">Platform KPIs, funnel, Recent Alerts queues, Platform Health from real /health. Capture uses seed-data toggle — fictional seed numbers, labelled in-app.</p><div class="row"><figure class="desktop"><img src="screenshots/overview-admin-desktop.png" alt="Admin overview — desktop/web" /><figcaption><b>Admin overview — desktop/web</b>overview-admin-desktop.png</figcaption></figure><figure class="desktop"><img src="screenshots/users-admin-desktop.png" alt="Admin users — desktop" /><figcaption><b>Admin users — desktop</b>users-admin-desktop.png</figcaption></figure><figure class="desktop"><img src="screenshots/disputes-admin-desktop.png" alt="Admin disputes — desktop" /><figcaption><b>Admin disputes — desktop</b>disputes-admin-desktop.png</figcaption></figure></div></section>
 </main>
-<footer>
-  Captured 2026-12-26 from webpack build served locally + seeded backend (fictional seed data).
-  Zero console errors in capture run. Screenshots are visual-regression baselines in
-  docs/evidence/screenshots/ (screen-role-viewport naming).
-</footer>
-</body>
-</html>
+<footer>Evidence detail: phase-8-ui-refinement.md (same folder). Gates 2026-12-26: tsc clean, eslint clean, Jest 74 passed / 7 skipped, dev+prod web builds compiled, 22 captures, zero console errors. Screenshots are headless-Chrome web captures at mobile/desktop viewports, not native-device captures. Older Phase 8 captures in screenshots/ predate this redesign.</footer>
+</body></html>

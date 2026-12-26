@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { notificationsApi } from '../../api/notifications';
+import { safetyApi } from '../../api/safety';
 import { apiErrorMessage } from '../../api/client';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog, Dialog } from '../../components/ui/Dialog';
@@ -38,6 +39,21 @@ export default function SettingsScreen({ navigation }: ScreenProps) {
   const [savingPref, setSavingPref] = useState<string | null>(null);
 
   const prefs = useAsync(() => notificationsApi.getPreferences(), []);
+  const blocks = useAsync(() => safetyApi.myBlocks(), []);
+  const [unblockingId, setUnblockingId] = useState<string | null>(null);
+
+  const doUnblock = async (userId: string) => {
+    setUnblockingId(userId);
+    try {
+      await safetyApi.unblock(userId);
+      toast('Unblock ho gaya — ye user ab dikh sakta hai.', 'info');
+      blocks.reload();
+    } catch (e) {
+      toast(apiErrorMessage(e), 'error');
+    } finally {
+      setUnblockingId(null);
+    }
+  };
 
   const togglePref = async (key: keyof NotificationPrefs, value: boolean) => {
     if (!prefs.data) {
@@ -138,6 +154,44 @@ export default function SettingsScreen({ navigation }: ScreenProps) {
           ))}
         </Card>
       ) : null}
+
+      <SectionHeader title="Blocked users" />
+      <Card>
+        {blocks.isLoading ? (
+          <Text style={styles.linkHint}>Load ho raha hai…</Text>
+        ) : blocks.error ? (
+          <Text style={styles.linkHint}>Blocked list load nahi hui — dobara try karo.</Text>
+        ) : (blocks.data?.items.length ?? 0) === 0 ? (
+          <Text style={styles.linkHint}>
+            Koi blocked nahi hai. Kisi ko block karo to wo yahan dikhega aur
+            yahin se unblock hoga.
+          </Text>
+        ) : (
+          blocks.data!.items.map(block => (
+            <View key={block.blocked_user_id} style={styles.prefRow}>
+              <View style={styles.linkText}>
+                <Text style={styles.linkLabel}>Blocked user</Text>
+                <Text style={styles.linkHint}>
+                  {new Date(block.created_at).toLocaleDateString('en-IN', {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                  })}{' '}
+                  se blocked
+                </Text>
+              </View>
+              <Button
+                label="Unblock"
+                variant="secondary"
+                size="sm"
+                loading={unblockingId === block.blocked_user_id}
+                disabled={unblockingId != null}
+                onPress={() => doUnblock(block.blocked_user_id)}
+              />
+            </View>
+          ))
+        )}
+      </Card>
 
       <SectionHeader title="Account" />
       <Card>

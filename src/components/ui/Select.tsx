@@ -114,7 +114,7 @@ export const Chip: React.FC<ChipProps> = ({ label, selected = false, onPress, ic
       selected ? styles.chipSelected : styles.chipDefault,
       pressed && styles.pressed,
     ]}>
-    {selected ? <Ionicons name="checkmark" size={14} color={palette.primary[700]} /> : null}
+    {selected ? <Ionicons name="checkmark" size={14} color={colors.textInverse} /> : null}
     {icon && !selected ? <Ionicons name={icon} size={14} color={colors.textSecondary} /> : null}
     <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{label}</Text>
   </Pressable>
@@ -175,7 +175,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     minHeight: 48,
-    borderRadius: borderRadius.lg,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.inputBorder,
     backgroundColor: colors.inputBackground,
@@ -197,21 +197,21 @@ const styles = StyleSheet.create({
   },
   optionSelected: { backgroundColor: palette.primary[50] },
   optionText: { ...typography.body, fontSize: 15, color: colors.textPrimary },
-  optionTextSelected: { fontWeight: '600', color: palette.primary[700] },
+  optionTextSelected: { fontWeight: '600', color: palette.primary[300] },
   pressed: { opacity: 0.75 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minHeight: 40,
+    minHeight: 42,
     paddingHorizontal: spacing[3],
     borderRadius: borderRadius.full,
     borderWidth: 1,
   },
   chipDefault: { backgroundColor: colors.surface, borderColor: palette.neutral[300] },
-  chipSelected: { backgroundColor: palette.primary[50], borderColor: colors.primary },
+  chipSelected: { backgroundColor: palette.primary[600], borderColor: palette.primary[500] },
   chipText: { fontSize: 13, fontWeight: '500', color: colors.textSecondary },
-  chipTextSelected: { color: palette.primary[700], fontWeight: '600' },
+  chipTextSelected: { color: colors.textInverse, fontWeight: '700' },
   segmentRow: { flexDirection: 'row', gap: spacing[2], paddingVertical: 2 },
   segment: {
     minHeight: 44,
@@ -221,7 +221,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   segmentDefault: { backgroundColor: colors.surface, borderColor: colors.border },
-  segmentSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  segmentSelected: { backgroundColor: palette.primary[600], borderColor: palette.primary[500] },
   segmentText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
   segmentTextSelected: { color: colors.textInverse },
 });

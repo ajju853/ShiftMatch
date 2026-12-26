@@ -1,277 +1,267 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, PanResponder, StyleSheet, Text, View } from 'react-native';
+import React, { forwardRef, useEffect, useImperativeHandle } from 'react';
+import { Pressable, StyleSheet } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  runOnJS,
+  SharedValue,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { Avatar, Badge, MatchScoreBadge, VerifiedBadge } from '../ui/Badge';
-import { borderRadius, colors, palette, spacing, typography } from '../../constants/theme';
+import { colors, discover, spacing } from '../../constants/theme';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
-import { useResponsive } from '../../hooks/useResponsive';
-import { Shift } from '../../types/api';
-import { formatINR, formatShiftDate, formatTimeRange } from '../../utils/format';
+import { Shift, SwipeAction } from '../../types/api';
 import { Haptics } from '../../utils/haptics';
-import { createShadow, USE_NATIVE_DRIVER } from '../../utils/platform';
-import { CATEGORY_LABEL } from '../../utils/status';
+import { createShadow } from '../../utils/platform';
+import { cardA11yLabel, CardFace, SwipeStamp } from './CardFace';
+import { decideSwipe, dragProgress, rotationDeg, stackTransform, stampOpacity } from './swipeLogic';
 
-const SWIPE_THRESHOLD = 110;
+export interface SwipeCardHandle {
+  /** Programmatic fling (action buttons / keyboard). Calls onSwipe after exit. */
+  fling: (action: SwipeAction) => void;
+  /** Spring back to centre (API failure after a committed gesture). */
+  reset: () => void;
+}
 
 interface SwipeCardProps {
   shift: Shift;
-  onSwipeLeft: () => void;
-  onSwipeRight: () => void;
-  onSwipeUp: () => void;
+  width: number;
+  height: number;
+  /** 0 = top card (interactive), 1–2 = peeking stack cards. */
+  depth: number;
+  /** Shared 0..1 top-card drag progress, drives stack peek scale-up. */
+  progress: SharedValue<number>;
+  onSwipe: (action: SwipeAction) => void;
   onPress?: () => void;
+  onMenu?: () => void;
 }
 
 /**
- * Discover swipe card. Animation preserved from the original deck
- * (PanResponder, rotation, LIKE/PASS/SUPER indicators, spring-back) and
- * rethemed onto theme tokens. Reduced motion: no rotation/spring physics,
- * gesture still works with a plain threshold; buttons always available.
+ * Native Discover card: gesture-handler Pan + reanimated springs — rotation,
+ * LIKE/PASS/SUPER LIKE stamps, velocity fling, spring snap-back, stack peek.
+ * Web uses SwipeDeck.web (Animated/PanResponder, same physics logic) because
+ * react-native-reanimated 3.19 crashes under this repo's webpack web build
+ * (useSharedValue undefined — verified in headless Chrome 2026-12-26).
+ * Reduced motion: no rotation, short fade exit.
  */
-export const SwipeCard: React.FC<SwipeCardProps> = ({
-  shift,
-  onSwipeLeft,
-  onSwipeRight,
-  onSwipeUp,
-  onPress,
-}) => {
-  const { width, height } = useResponsive();
-  const reducedMotion = useReducedMotion();
-  const cardWidth = Math.min(width - spacing[8], 480);
-  const cardHeight = Math.min(Math.max(height * 0.52, 380), 560);
+export const SwipeCard = forwardRef<SwipeCardHandle, SwipeCardProps>(
+  ({ shift, width, height, depth, progress, onSwipe, onPress, onMenu }, ref) => {
+    const reducedMotion = useReducedMotion();
+    const tx = useSharedValue(0);
+    const ty = useSharedValue(0);
+    const opacity = useSharedValue(1);
+    const entrance = useSharedValue(reducedMotion ? 1 : 0.96);
+    const isTop = depth === 0;
 
-  const pan = useRef(new Animated.ValueXY()).current;
-  const rotate = useRef(new Animated.Value(0)).current;
-  const scale = useRef(new Animated.Value(reducedMotion ? 1 : 0.97)).current;
-  const callbacks = useRef({ onSwipeLeft, onSwipeRight, onSwipeUp });
-  callbacks.current = { onSwipeLeft, onSwipeRight, onSwipeUp };
-  const dims = useRef({ width, height, reducedMotion });
-  dims.current = { width, height, reducedMotion };
+    useEffect(() => {
+      if (isTop && !reducedMotion) {
+        entrance.value = withSpring(1, { damping: 18, stiffness: 220 });
+      } else {
+        entrance.value = 1;
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isTop, shift.id]);
 
-  useEffect(() => {
-    pan.setValue({ x: 0, y: 0 });
-    rotate.setValue(0);
-    if (!reducedMotion) {
-      scale.setValue(0.97);
-      Animated.spring(scale, {
-        toValue: 1,
-        friction: 8,
-        tension: 40,
-        useNativeDriver: USE_NATIVE_DRIVER,
-      }).start();
-    }
-  }, [shift.id, pan, rotate, scale, reducedMotion]);
+    const commit = (action: SwipeAction) => {
+      if (action === 'like') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } else if (action === 'super_like') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+      } else {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      }
+      onSwipe(action);
+    };
 
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 6 || Math.abs(g.dy) > 6,
-      onPanResponderMove: (_e, g) => {
-        pan.setValue({ x: g.dx, y: g.dy });
-        if (!dims.current.reducedMotion) {
-          rotate.setValue((g.dx / (dims.current.width / 2)) * 8);
-        }
-      },
-      onPanResponderRelease: (_e, g) => {
-        const { width: w, height: h, reducedMotion: reduced } = dims.current;
-        const finish = (to: { x: number; y: number }, cb: () => void) => {
-          if (reduced) {
-            pan.setValue({ x: 0, y: 0 });
-            cb();
-          } else {
-            Animated.spring(pan, { toValue: to, useNativeDriver: USE_NATIVE_DRIVER }).start(cb);
+    const fling = (action: SwipeAction) => {
+      'worklet';
+      if (reducedMotion) {
+        opacity.value = withTiming(0, { duration: 140 }, finished => {
+          if (finished) {
+            runOnJS(commit)(action);
           }
-        };
-        if (g.dx > SWIPE_THRESHOLD) {
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          finish({ x: w + 100, y: g.dy }, () => callbacks.current.onSwipeRight());
-        } else if (g.dx < -SWIPE_THRESHOLD) {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          finish({ x: -w - 100, y: g.dy }, () => callbacks.current.onSwipeLeft());
-        } else if (g.dy < -80) {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-          finish({ x: g.dx, y: -h - 100 }, () => callbacks.current.onSwipeUp());
-        } else if (Math.abs(g.dx) < 6 && Math.abs(g.dy) < 6) {
-          // Tap = open detail (button parity: "Details dekho" also exists).
-          onPressRef.current?.();
-        } else {
-          Animated.spring(pan, {
-            toValue: { x: 0, y: 0 },
-            friction: 8,
-            tension: 40,
-            useNativeDriver: USE_NATIVE_DRIVER,
-          }).start();
-          Animated.spring(rotate, { toValue: 0, useNativeDriver: USE_NATIVE_DRIVER }).start();
+        });
+        return;
+      }
+      const targetX = action === 'like' ? width * 1.45 : action === 'pass' ? -width * 1.45 : 0;
+      const targetY = action === 'super_like' ? -height * 1.25 : ty.value * 0.6;
+      tx.value = withTiming(targetX, { duration: 280 });
+      ty.value = withTiming(targetY, { duration: 280 }, finished => {
+        if (finished) {
+          runOnJS(commit)(action);
         }
+      });
+    };
+
+    useImperativeHandle(ref, () => ({
+      fling: (action: SwipeAction) => fling(action),
+      reset: () => {
+        tx.value = withSpring(0, { damping: 20, stiffness: 260 });
+        ty.value = withSpring(0, { damping: 20, stiffness: 260 });
+        opacity.value = withTiming(1, { duration: 160 });
+        progress.value = withSpring(0, { damping: 20, stiffness: 260 });
       },
-    }),
-  ).current;
-  const onPressRef = useRef(onPress);
-  onPressRef.current = onPress;
+    }));
 
-  const leftOpacity = pan.x.interpolate({
-    inputRange: [-width / 2, 0, width / 2],
-    outputRange: [0.9, 0, 0],
-    extrapolate: 'clamp',
-  });
-  const rightOpacity = pan.x.interpolate({
-    inputRange: [-width / 2, 0, width / 2],
-    outputRange: [0, 0, 0.9],
-    extrapolate: 'clamp',
-  });
-  const upOpacity = pan.y.interpolate({
-    inputRange: [-height / 2, 0, height / 2],
-    outputRange: [0.9, 0, 0],
-    extrapolate: 'clamp',
-  });
+    const pan = Gesture.Pan()
+      .enabled(isTop)
+      .activeOffsetX([-12, 12])
+      .activeOffsetY([-12, 12])
+      .onUpdate(event => {
+        tx.value = event.translationX;
+        ty.value = event.translationY;
+        progress.value = dragProgress(event.translationX, event.translationY);
+      })
+      .onEnd(event => {
+        const action = decideSwipe(
+          event.translationX,
+          event.translationY,
+          event.velocityX,
+          event.velocityY,
+        );
+        if (action) {
+          fling(action);
+        } else {
+          tx.value = withSpring(0, { damping: 17, stiffness: 240, velocity: event.velocityX / 60 });
+          ty.value = withSpring(0, { damping: 17, stiffness: 240, velocity: event.velocityY / 60 });
+          progress.value = withSpring(0, { damping: 17, stiffness: 240 });
+        }
+      });
 
-  const employer = shift.employer_business_name || shift.employer_name || 'Employer';
-  const spotsLeft = Math.max(shift.slots - shift.slots_filled, 0);
+    const tap = Gesture.Tap()
+      .enabled(isTop && !!onPress)
+      .maxDistance(10)
+      .onEnd((_event, success) => {
+        if (success && onPress) {
+          runOnJS(onPress)();
+        }
+      });
 
-  return (
-    <Animated.View
-      style={[
-        styles.card,
-        { width: cardWidth, minHeight: cardHeight },
+    const cardStyle = useAnimatedStyle(() => {
+      if (!isTop) {
+        const t = stackTransform(depth, progress.value);
+        return {
+          transform: [{ scale: t.scale }, { translateY: t.translateY }],
+          opacity: t.opacity,
+        };
+      }
+      return {
+        transform: [
+          { translateX: tx.value },
+          { translateY: ty.value },
+          { rotate: `${reducedMotion ? 0 : rotationDeg(tx.value, width)}deg` },
+          { scale: entrance.value },
+        ],
+        opacity: opacity.value,
+      };
+    });
+
+    const likeStamp = useAnimatedStyle(() => ({
+      opacity: isTop ? stampOpacity('like', tx.value, ty.value) : 0,
+      transform: [
+        { rotate: '-12deg' },
         {
-          transform: [
-            { translateX: pan.x },
-            { translateY: pan.y },
-            {
-              rotate: rotate.interpolate({
-                inputRange: [-1, 1],
-                outputRange: ['-8deg', '8deg'],
-              }),
-            },
-            { scale },
-          ],
+          scale: interpolate(
+            stampOpacity('like', tx.value, ty.value),
+            [0, 1],
+            [0.7, 1],
+            Extrapolation.CLAMP,
+          ),
         },
-      ]}
-      accessibilityLabel={`${shift.title}, ${employer}, ${formatINR(shift.pay_inr)} per shift. Like, pass ya super like ke button neeche hain.`}
-      {...panResponder.panHandlers}>
-      <View style={styles.topBand}>
-        <Avatar name={employer} photoUrl={shift.employer_photo_url} size={56} />
-        <View style={styles.topBandText}>
-          <View style={styles.employerRow}>
-            <Text style={styles.employer} numberOfLines={1}>
-              {employer}
-            </Text>
-            {shift.employer_is_verified ? <VerifiedBadge /> : null}
-          </View>
-          <Text style={styles.category}>{CATEGORY_LABEL[shift.category]}</Text>
-        </View>
-        {shift.score != null ? <MatchScoreBadge score={shift.score} /> : null}
-      </View>
+      ],
+    }));
+    const passStamp = useAnimatedStyle(() => ({
+      opacity: isTop ? stampOpacity('pass', tx.value, ty.value) : 0,
+      transform: [
+        { rotate: '12deg' },
+        {
+          scale: interpolate(
+            stampOpacity('pass', tx.value, ty.value),
+            [0, 1],
+            [0.7, 1],
+            Extrapolation.CLAMP,
+          ),
+        },
+      ],
+    }));
+    const superStamp = useAnimatedStyle(() => ({
+      opacity: isTop ? stampOpacity('super_like', tx.value, ty.value) : 0,
+      transform: [
+        {
+          scale: interpolate(
+            stampOpacity('super_like', tx.value, ty.value),
+            [0, 1],
+            [0.7, 1],
+            Extrapolation.CLAMP,
+          ),
+        },
+      ],
+    }));
 
-      <View style={styles.body}>
-        <Text style={styles.title}>{shift.title}</Text>
-        <View style={styles.payRow}>
-          <Text style={styles.pay}>{formatINR(shift.pay_inr)}</Text>
-          <Text style={styles.payUnit}>per shift · employer seedha pay karega</Text>
-        </View>
+    const employer = shift.employer_business_name || shift.employer_name || 'Employer';
+    const content = (
+      <>
+        <CardFace shift={shift} width={width} height={height} />
+        <SwipeStamp kind="like" style={likeStamp} AnimatedView={Animated.View} />
+        <SwipeStamp kind="pass" style={passStamp} AnimatedView={Animated.View} />
+        <SwipeStamp kind="super" style={superStamp} AnimatedView={Animated.View} />
+      </>
+    );
 
-        <View style={styles.metaList}>
-          <View style={styles.metaRow}>
-            <Ionicons name="calendar-outline" size={17} color={colors.textSecondary} />
-            <Text style={styles.metaText}>
-              {formatShiftDate(shift.date)} · {formatTimeRange(shift.start_time, shift.end_time)}
-            </Text>
-          </View>
-          <View style={styles.metaRow}>
-            <Ionicons name="location-outline" size={17} color={colors.textSecondary} />
-            <Text style={styles.metaText}>
-              {shift.area}, {shift.city}
-            </Text>
-          </View>
-          <View style={styles.metaRow}>
-            <Ionicons name="people-outline" size={17} color={colors.textSecondary} />
-            <Text style={styles.metaText}>
-              {spotsLeft > 0
-                ? `${spotsLeft} spot${spotsLeft === 1 ? '' : 's'} baki (${shift.slots_filled}/${shift.slots} bhare)`
-                : 'Slots full — standby milega'}
-            </Text>
-          </View>
-          {shift.language ? (
-            <View style={styles.metaRow}>
-              <Ionicons name="chatbubbles-outline" size={17} color={colors.textSecondary} />
-              <Text style={styles.metaText}>Language: {shift.language}</Text>
-            </View>
-          ) : null}
-        </View>
-
-        {shift.description ? (
-          <Text style={styles.description} numberOfLines={3}>
-            {shift.description}
-          </Text>
+    return (
+      <Animated.View
+        style={[styles.outer, { width, height, zIndex: 10 - depth }, cardStyle]}
+        pointerEvents={isTop ? 'auto' : 'none'}
+        accessible={isTop}
+        accessibilityLabel={cardA11yLabel(shift)}
+        accessibilityActions={[
+          { name: 'like', label: 'Apply karo (like)' },
+          { name: 'pass', label: 'Pass karo' },
+          { name: 'super_like', label: 'Super like karo' },
+          { name: 'detail', label: 'Details dekho' },
+        ]}
+        onAccessibilityAction={event => {
+          const name = event.nativeEvent.actionName;
+          if (name === 'detail') {
+            onPress?.();
+          } else if (name === 'like' || name === 'pass' || name === 'super_like') {
+            fling(name);
+          }
+        }}>
+        {isTop ? <GestureDetector gesture={Gesture.Race(pan, tap)}>{content}</GestureDetector> : content}
+        {isTop && onMenu ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${employer} ke liye aur options — report ya block`}
+            onPress={onMenu}
+            hitSlop={6}
+            style={({ pressed }) => [styles.menuButton, pressed && styles.pressed]}>
+            <Ionicons name="ellipsis-horizontal" size={20} color={colors.textPrimary} />
+          </Pressable>
         ) : null}
-
-        {shift.required_skills.length > 0 ? (
-          <View style={styles.skillRow}>
-            {shift.required_skills.slice(0, 4).map(skill => (
-              <Badge key={skill} label={skill} />
-            ))}
-            {shift.required_skills.length > 4 ? (
-              <Badge label={`+${shift.required_skills.length - 4}`} />
-            ) : null}
-          </View>
-        ) : null}
-      </View>
-
-      <Animated.View style={[styles.indicatorLeft, { opacity: leftOpacity }]}>
-        <View style={[styles.indicator, { backgroundColor: colors.error }]}>
-          <Text style={styles.indicatorText}>PASS</Text>
-        </View>
       </Animated.View>
-      <Animated.View style={[styles.indicatorRight, { opacity: rightOpacity }]}>
-        <View style={[styles.indicator, { backgroundColor: colors.successDark }]}>
-          <Text style={styles.indicatorText}>LIKE</Text>
-        </View>
-      </Animated.View>
-      <Animated.View style={[styles.indicatorUp, { opacity: upOpacity }]}>
-        <View style={[styles.indicator, { backgroundColor: colors.primary }]}>
-          <Text style={styles.indicatorText}>SUPER</Text>
-        </View>
-      </Animated.View>
-    </Animated.View>
-  );
-};
+    );
+  },
+);
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
-    overflow: 'hidden',
-    ...createShadow(4, 0.1, 14, 4),
-  },
-  topBand: {
-    flexDirection: 'row',
+  outer: { position: 'absolute', top: 0, alignSelf: 'center' },
+  menuButton: {
+    position: 'absolute',
+    top: spacing[3],
+    right: spacing[3],
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: discover.glassPill,
     alignItems: 'center',
-    gap: spacing[3],
-    backgroundColor: palette.primary[50],
-    padding: spacing[4],
+    justifyContent: 'center',
+    zIndex: 30,
+    ...createShadow(4, 0.18, 12, 4),
   },
-  topBandText: { flex: 1, gap: 2 },
-  employerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2], flexWrap: 'wrap' },
-  employer: { ...typography.subtitle, fontWeight: '600', color: colors.textPrimary },
-  category: { ...typography.body, color: colors.textSecondary },
-  body: { padding: spacing[5], gap: spacing[3] },
-  title: { ...typography.h4, color: colors.textPrimary },
-  payRow: { flexDirection: 'row', alignItems: 'baseline', gap: spacing[2], flexWrap: 'wrap' },
-  pay: { fontSize: 28, fontWeight: '800', color: colors.primary },
-  payUnit: { ...typography.body, color: colors.textSecondary },
-  metaList: { gap: spacing[2] },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2] },
-  metaText: { ...typography.body, fontSize: 15, color: colors.textPrimary, flexShrink: 1 },
-  description: { ...typography.body, color: colors.textSecondary },
-  skillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] },
-  indicatorLeft: { position: 'absolute', top: 84, left: 16, transform: [{ rotate: '-12deg' }], zIndex: 10 },
-  indicatorRight: { position: 'absolute', top: 84, right: 16, transform: [{ rotate: '12deg' }], zIndex: 10 },
-  indicatorUp: { position: 'absolute', top: 110, alignSelf: 'center', zIndex: 10 },
-  indicator: {
-    paddingHorizontal: spacing[4],
-    paddingVertical: spacing[2],
-    borderRadius: borderRadius.full,
-  },
-  indicatorText: { fontSize: 16, fontWeight: '800', color: colors.textInverse, letterSpacing: 1.5 },
+  pressed: { opacity: 0.8 },
 });

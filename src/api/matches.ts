@@ -1,5 +1,5 @@
 import api, { toPage } from './client';
-import { CancelInput, Dispute, Match, Page, Rating } from '../types/api';
+import { BulkAcceptResult, CancelInput, CheckInInput, Dispute, Match, Page, Rating } from '../types/api';
 
 export const matchesApi = {
   /** Apne saare matches (shift detail + counterpart ke saath), dono role. */
@@ -40,6 +40,27 @@ export const matchesApi = {
   contestAttendance: async (matchId: string, description: string): Promise<Dispute> => {
     const { data } = await api.post<Dispute>(`/matches/${matchId}/attendance/contest`, {
       description,
+    });
+    return data;
+  },
+
+  /** Worker check-in (Phase 9): sirf shift wale din (IST), matched/confirmed par.
+   *  Location sirf consent ke saath; server coarse (~111m) store karta hai. */
+  checkIn: async (matchId: string, input: CheckInInput = {}): Promise<Match> => {
+    const { data } = await api.post<Match>(`/matches/${matchId}/check-in`, input);
+    return data;
+  },
+
+  checkOut: async (matchId: string): Promise<Match> => {
+    const { data } = await api.post<Match>(`/matches/${matchId}/check-out`);
+    return data;
+  },
+
+  /** Employer bulk accept (Phase 9): atomic — capacity/block/conflict par
+   *  poora batch rukta hai, koi partial accept nahi hota. */
+  bulkAccept: async (shiftId: string, matchIds: string[]): Promise<BulkAcceptResult> => {
+    const { data } = await api.post<BulkAcceptResult>(`/shifts/${shiftId}/bulk-accept`, {
+      match_ids: matchIds,
     });
     return data;
   },

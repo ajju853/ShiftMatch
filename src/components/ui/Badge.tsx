@@ -61,7 +61,7 @@ const AVATAR_BG = [
   palette.secondary[700],
   palette.accent[700],
   palette.warning[700],
-  palette.neutral[600],
+  palette.neutral[300],
 ];
 
 interface AvatarProps {

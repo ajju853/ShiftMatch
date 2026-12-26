@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { matchesApi } from '../api/matches';
 import { apiErrorMessage } from '../api/client';
-import { CancelInput, Match } from '../types/api';
+import { CancelInput, CheckInInput, Match } from '../types/api';
 
 interface MatchState {
   matches: Match[];
@@ -13,6 +13,8 @@ interface MatchState {
   cancel: (matchId: string, input: CancelInput) => Promise<Match>;
   rate: (matchId: string, stars: number, comment?: string) => Promise<void>;
   contest: (matchId: string, description: string) => Promise<void>;
+  checkIn: (matchId: string, input?: CheckInInput) => Promise<Match>;
+  checkOut: (matchId: string) => Promise<Match>;
   upsert: (match: Match) => void;
 }
 
@@ -53,6 +55,18 @@ export const useMatchStore = create<MatchState>((set, get) => ({
   contest: async (matchId: string, description: string) => {
     await matchesApi.contestAttendance(matchId, description);
     await get().fetchMatches();
+  },
+
+  checkIn: async (matchId: string, input: CheckInInput = {}) => {
+    const updated = await matchesApi.checkIn(matchId, input);
+    get().upsert(updated);
+    return updated;
+  },
+
+  checkOut: async (matchId: string) => {
+    const updated = await matchesApi.checkOut(matchId);
+    get().upsert(updated);
+    return updated;
   },
 
   upsert: (match: Match) => {
