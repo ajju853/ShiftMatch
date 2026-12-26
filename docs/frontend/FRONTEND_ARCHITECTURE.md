@@ -1,0 +1,6 @@
+# ShiftMatch — Frontend Architecture
+> Status key: **Implemented** = in code 2026-12-26 (backend 45 tests pass, coordinator re-ran) · **Partial** = backend done, UI/prod pending · **Planned** = not built. Known gaps G1–G13: see `KNOWN_ISSUES.md` (repo root, coordinator-kept).
+
+RN 0.73.4 + TypeScript strict + react-native-web 0.21 (web runs today; android/ios folders NOT generated — Phase 5). Zustand stores auth/swipe/match/chat/employer; custom TabContainer per-tab stacks (react-navigation present, partly used); axios typed client src/api + src/types/api.ts; Animated/PanResponder swipe deck; Webpack5+Babel web, Metro native (future).
+Structure: src/{api,components/{common,layout,profile,swipe},constants, navigation, screens/{auth,common,employer,worker}, services, store, types, utils, web/mocks}. Web mocks: AsyncStorage in-memory, Keychain service-wise Map (separate token keys preserved), screens stub. USE_NATIVE_DRIVER false on web; createShadow boxShadow on web. DEV_AUTO_LOGIN flag default OFF.
+Implemented: worker/employer flows wired to real API, mock data removed. Planned Phase 4: admin screens, notifications screen+badge, availability editor, date/time picker web-safe, photo upload UI, settings+deletion, privacy content, one token system wins (G13).

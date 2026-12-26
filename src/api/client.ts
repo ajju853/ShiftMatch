@@ -1,13 +1,16 @@
-import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosError, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { API_CONFIG } from '../constants/config';
 import { clearTokens, getToken, saveTokens } from '../services/storage';
-import { TokenResult } from '../types/api';
+import { ApiErrorEnvelope, Page, TokenResult } from '../types/api';
 
 /**
  * Ek hi typed API client (docs/API_CONTRACT.md).
  * - Har request me Authorization: Bearer <access_token>
  * - 401 aaye to ek baar /auth/refresh (rotation) karke request retry
  * - Refresh bhi fail ho to tokens saaf + session-expired handler (logout)
+ * - Error envelope { error: { code, message, details }, detail } parse hota
+ *   hai; code/details ApiError par milte hain taaki UI sahi state dikha sake
+ *   (offline vs session-expired vs forbidden vs validation vs conflict).
  */
 
 type SessionExpiredHandler = () => void;
@@ -20,42 +23,115 @@ export const setSessionExpiredHandler = (
   sessionExpiredHandler = handler;
 };
 
+export type ApiErrorKind =
+  | 'offline'
+  | 'session_expired'
+  | 'forbidden'
+  | 'not_found'
+  | 'validation'
+  | 'conflict'
+  | 'rate_limited'
+  | 'server'
+  | 'unknown';
+
 export class ApiError extends Error {
   status: number | null;
-  constructor(message: string, status: number | null) {
+  code: string | null;
+  details: Record<string, unknown> | null;
+  kind: ApiErrorKind;
+  constructor(
+    message: string,
+    status: number | null,
+    code: string | null = null,
+    details: Record<string, unknown> | null = null,
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
+    this.details = details;
+    this.kind = kindForStatus(status, code);
   }
 }
 
-/** Backend error body { detail: "..." } se saaf message nikalo. */
-export const apiErrorMessage = (error: unknown): string => {
-  if (error instanceof ApiError) {
-    return error.message;
+export const kindForStatus = (status: number | null, code?: string | null): ApiErrorKind => {
+  if (status == null) {
+    return 'offline';
   }
-  if (axios.isAxiosError(error)) {
-    const detail = (error.response?.data as { detail?: unknown } | undefined)
-      ?.detail;
-    if (typeof detail === 'string') {
-      return detail;
-    }
-    if (Array.isArray(detail) && detail.length > 0) {
-      const first = detail[0] as { msg?: string };
-      if (first?.msg) {
-        return first.msg;
-      }
-    }
-    if (!error.response) {
-      return 'Server se connect nahi ho paya. Backend chal raha hai kya?';
-    }
-    return `Request fail hui (${error.response.status})`;
+  if (status === 401) {
+    return 'session_expired';
   }
-  return error instanceof Error ? error.message : 'Kuch galat ho gaya';
+  if (status === 403) {
+    return 'forbidden';
+  }
+  if (status === 404) {
+    return 'not_found';
+  }
+  if (status === 409 || code === 'RESOURCE_CONFLICT' || code === 'AVAILABILITY_CONFLICT') {
+    return 'conflict';
+  }
+  if (status === 422 || status === 400) {
+    return 'validation';
+  }
+  if (status === 429) {
+    return 'rate_limited';
+  }
+  if (status >= 500) {
+    return 'server';
+  }
+  return 'unknown';
 };
 
-const toApiError = (error: AxiosError): ApiError =>
-  new ApiError(apiErrorMessage(error), error.response?.status ?? null);
+/** Pure envelope parser (unit-tested): body + status -> ApiError fields. */
+export const parseErrorEnvelope = (
+  data: unknown,
+  status: number | null,
+): { message: string; code: string | null; details: Record<string, unknown> | null } => {
+  const body = (data ?? {}) as ApiErrorEnvelope;
+  const code = body.error?.code ?? null;
+  const details = body.error?.details ?? null;
+  if (body.error?.message) {
+    return { message: body.error.message, code, details };
+  }
+  const detail = body.detail;
+  if (typeof detail === 'string' && detail) {
+    return { message: detail, code, details };
+  }
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0] as { msg?: string };
+    if (first?.msg) {
+      return { message: first.msg, code, details };
+    }
+  }
+  if (status == null) {
+    return {
+      message: 'Server se connect nahi ho paya. Internet check karo, phir dobara try karo.',
+      code,
+      details,
+    };
+  }
+  return { message: `Request fail hui (${status}). Dobara try karo.`, code, details };
+};
+
+export const toApiError = (error: unknown): ApiError => {
+  if (error instanceof ApiError) {
+    return error;
+  }
+  if (axios.isAxiosError(error)) {
+    const status = error.response?.status ?? null;
+    const parsed = parseErrorEnvelope(error.response?.data, status);
+    return new ApiError(parsed.message, status, parsed.code, parsed.details);
+  }
+  return new ApiError(
+    error instanceof Error ? error.message : 'Kuch galat ho gaya',
+    null,
+  );
+};
+
+export const apiErrorMessage = (error: unknown): string => toApiError(error).message;
+
+export const isOfflineError = (error: unknown): boolean =>
+  toApiError(error).kind === 'offline';
 
 const api = axios.create({
   baseURL: API_CONFIG.BASE_URL,
@@ -123,5 +199,16 @@ api.interceptors.response.use(
     return Promise.reject(toApiError(error));
   },
 );
+
+/** List response -> Page using X-Total-Count (bare array body, ADR-016). */
+export const toPage = <T>(response: AxiosResponse<T[]>): Page<T> => {
+  const header = response.headers?.['x-total-count'];
+  const total = header != null ? Number(header) : response.data.length;
+  return { items: response.data, total: Number.isNaN(total) ? response.data.length : total };
+};
+
+/** Idempotency key for one logical submit; reuse the same key on retry. */
+export const newIdempotencyKey = (): string =>
+  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
 export default api;
