@@ -632,3 +632,14 @@ Complete ONLY when Worker+Employer+Admin all screens connected to actual backend
 (real API data, no mock/fake), all responsive mobile/tablet/desktop, workflows
 tested (functional+regression evidence, screenshots). Then Phase 9->17 frozen
 roadmap; Phase 11 QA, 12 Security, 13 Performance mandatory, never skipped.
+
+### FEATURES BATCH (Ajju "saare ke saare bana", inside Phase 7/8/9 tasks)
+1. No-show guarantee: standby auto-promote; unfilled -> fee waived + ledger + employer status.
+2. Wage confirmation: worker confirms received/not (amount+time), dispute flow,
+   "pays on time" employer badge on shift card. Record only, no wage routing.
+3. Worker reliability score: attendance/punctuality/reconfirm/rating/cancels;
+   employer sort/filter; feed priority; explainable, cold-start.
+4. Urgent shift boost: extra pay, nearby eligible workers notified (sandbox push), card badge.
+5. Repeat hire + buddy shifts: favourite re-invite team; buddy-apply together/solo choice.
+6. Net-pay calculator: estimated travel distance/cost + net saving, labelled estimate.
+Each: API+migration+UI+contract/RBAC/regression tests+evidence+screenshots.
